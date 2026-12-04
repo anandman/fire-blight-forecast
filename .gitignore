@@ -1,0 +1,14 @@
+.superpowers/
+docs/superpowers/
+docs/model-rules.md
+docs/model-check-throwaway.py
+docs/mocks/
+AGENTS.md
+HANDOFF.md
+CLAUDE.md
+GEMINI.md
+.cursorrules
+docs/DEVELOPMENT.md
+*.pdf
+node_modules/
+.DS_Store
