@@ -1,10 +1,11 @@
-// The page: hash router, Today and Day views. Setup lives in ui/setup.js; Past years is Task 8.
+// The page: hash router, Today and Day views. Setup lives in ui/setup.js, Past years in ui/season-view.js.
 import { loadSettings, saveSettings, parseOverride } from './store.js';
 import { fetchWeather, weatherUrl, WeatherError } from './weather.js';
 import { buildSeason, weatherRange } from './season.js';
 import { todayIn, formatDay, validTimeZone } from './dates.js';
 import { esc, card, row, legend, watch, whereLine } from './ui/render.js';
 import { showSetup } from './ui/setup.js';
+import { showSeason } from './ui/season-view.js';
 
 const DEFAULT_TZ = 'America/Los_Angeles';
 const MEMO_MS = 30 * 60 * 1000;
@@ -264,6 +265,7 @@ async function render() {
   if (key !== lastShown) { window.scrollTo(0, 0); lastShown = key; }
   if (r.view === 'today') await renderToday(my);
   else if (r.view === 'day') await renderDay(my, r.date);
+  else if (r.view === 'season') showSeason({ state, getToday, zone, getWeather });
   else if (r.view === 'setup') await showSetup(setupCtx);
 }
 

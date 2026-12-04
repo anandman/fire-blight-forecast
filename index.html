@@ -37,7 +37,17 @@
 
   <section class="view season" id="v-season">
     <h2 style="margin-top:4px">Look back at a past season</h2>
-    <p>Coming soon.</p>
+    <p class="note" style="margin-top:0">See what this page would have said each day of an earlier season. Nothing here changes your own season.</p>
+    <form id="rpForm" class="replay">
+      <div class="fields">
+        <div><label for="rpYear">Year</label><select id="rpYear"></select></div>
+        <div><label for="rpGroup">Bloom group</label><select id="rpGroup"></select></div>
+        <div><label for="rpFirst">First bloom</label><input id="rpFirst" type="date"></div>
+        <div><label for="rpPetal">Petal fall</label><input id="rpPetal" type="date"></div>
+      </div>
+      <p><button class="btn main" type="submit">Show that season</button></p>
+    </form>
+    <div id="rpOut" aria-live="polite"></div>
   </section>
 
   <section class="view" id="v-setup">

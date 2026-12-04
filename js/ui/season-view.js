@@ -1,0 +1,112 @@
+// Past years: replay a season with the chosen bloom dates. Nothing here is saved to settings.
+import { addDays, formatShort, todayIn } from '../dates.js';
+import { buildSeason } from '../season.js';
+import { esc, row, legend } from './render.js';
+
+const $ = (id) => document.getElementById(id);
+const FIRST_YEAR = 2016; // the historical-forecast API starts 2016-01-01
+
+// Same month and day in `year`. Feb 29 becomes Feb 28 in a non-leap year.
+function inYear(iso, year) {
+  if (!iso) return null;
+  const mmdd = iso.slice(5);
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  return `${year}-${mmdd === '02-29' && !leap ? '02-28' : mmdd}`;
+}
+
+export function replayInputs(group, year) {
+  return { firstBloom: inYear(group.firstBloom, year), petalFall: inYear(group.petalFall, year) };
+}
+
+const joinList = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+export function replaySummary(infections, year, groupName) {
+  const n = infections.length;
+  const head = `${year}, ${String(groupName).toLowerCase()}: ${n} infection day${n === 1 ? '' : 's'}`;
+  if (!n) return `${head}.`;
+  const days = joinList(infections.map((i) => formatShort(i.date)));
+  const sym = infections.filter((i) => i.symptomsDate).map((i) => formatShort(i.symptomsDate));
+  return `${head} (${days}).${sym.length ? ` Blossom blight would have shown around ${joinList(sym)}.` : ''}`;
+}
+
+// A row that looks the same but does nothing when tapped.
+const staticRow = (day, i) => row(day, i)
+  .replace('<button class="row" type="button"', '<div class="row"')
+  .replace('</button>', '</div>')
+  .replace('<span class="go" aria-hidden="true">›</span>', '');
+
+const defaultFirst = (group, year) => `${year}-${group.crop === 'pear' ? '03-20' : '04-01'}`;
+
+let run = 0;
+let ready = false;
+
+function fillDates(ctx) {
+  const g = ctx.state.settings.groups.find((x) => x.id === $('rpGroup').value);
+  const year = Number($('rpYear').value);
+  if (!g) return;
+  const inp = replayInputs(g, year);
+  const first = inp.firstBloom ?? defaultFirst(g, year);
+  $('rpFirst').value = first;
+  $('rpPetal').value = inp.petalFall ?? addDays(first, 21);
+}
+
+function fillPickers(ctx) {
+  const s = ctx.state.settings;
+  const lastYear = Number(ctx.getToday().slice(0, 4)) - 1;
+  const years = [];
+  for (let y = lastYear; y >= FIRST_YEAR; y--) years.push(y);
+  const prevY = $('rpYear').value;
+  const prevG = $('rpGroup').value;
+  $('rpYear').innerHTML = years.map((y) => `<option value="${y}">${y}</option>`).join('');
+  $('rpGroup').innerHTML = s.groups.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
+  const had = prevY && years.includes(Number(prevY)) && s.groups.some((g) => g.id === prevG);
+  if (had) { $('rpYear').value = prevY; $('rpGroup').value = prevG; } else {
+    $('rpGroup').value = s.groups.some((g) => g.id === s.selectedGroupId) ? s.selectedGroupId : s.groups[0].id;
+    fillDates(ctx);
+  }
+}
+
+async function go(ctx) {
+  const my = ++run;
+  const out = $('rpOut');
+  const s = ctx.state.settings;
+  const loc = s.location;
+  if (!loc) {
+    out.innerHTML = '<p class="msg">Set your spot in Setup first.</p><a class="btn main" href="#setup">Go to Setup</a>';
+    return;
+  }
+  const g = s.groups.find((x) => x.id === $('rpGroup').value);
+  const year = Number($('rpYear').value);
+  const first = $('rpFirst').value;
+  const petal = $('rpPetal').value;
+  if (!g || !first || !petal) { out.innerHTML = '<p class="msg">Pick a first bloom and a petal fall date.</p>'; return; }
+  if (petal < first) { out.innerHTML = '<p class="msg">Petal fall is before first bloom</p>'; return; }
+  const start = addDays(first, -1);
+  const end = addDays(petal, 30);
+  out.innerHTML = '<p class="msg">Getting the weather…</p>';
+  try {
+    const today = todayIn(ctx.zone());
+    const w = await ctx.getWeather({ lat: loc.lat, lon: loc.lon, start, end, today });
+    if (my !== run) return;
+    const group = { ...g, firstBloom: first, petalFall: petal };
+    const season = buildSeason({ weather: w.days, group, overrides: {}, today: addDays(end, 1) });
+    const bloom = season.days.filter((d) => d.stage === 'bloom');
+    out.innerHTML = `<p class="sum" role="status">${esc(replaySummary(season.infections, year, g.name))}</p>`
+      + (w.stale ? '<p class="note">These are saved numbers; the weather service could not be reached just now.</p>' : '')
+      + `<div class="legend" aria-hidden="true">${legend()}</div>`
+      + `<ul class="rows">${bloom.map((d, i) => staticRow(d, i)).join('')}</ul>`;
+  } catch (e) {
+    if (my !== run) return;
+    out.innerHTML = `<p class="msg">${esc(e?.message || "Couldn't get the weather just now")}.</p>`;
+  }
+}
+
+// ctx: { state, getToday, zone, getWeather }
+export function showSeason(ctx) {
+  fillPickers(ctx);
+  if (ready) return;
+  ready = true;
+  $('rpYear').addEventListener('change', () => fillDates(ctx));
+  $('rpGroup').addEventListener('change', () => fillDates(ctx));
+  $('rpForm').addEventListener('submit', (e) => { e.preventDefault(); go(ctx); });
+}
