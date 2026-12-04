@@ -18,7 +18,15 @@ const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x)
 
 function sanitizeLocation(loc) {
   if (!isObject(loc) || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lon)) return null;
-  return { lat: loc.lat, lon: loc.lon, label: typeof loc.label === 'string' ? loc.label : '' };
+  const out = { lat: loc.lat, lon: loc.lon, label: typeof loc.label === 'string' ? loc.label : '' };
+  // The location's IANA time zone, learned from the first weather fetch.
+  if (typeof loc.timezone === 'string' && loc.timezone) out.timezone = loc.timezone;
+  // The town last picked in search, so a nearby map pin can still read "Near <town>".
+  const t = loc.town;
+  if (isObject(t) && typeof t.label === 'string' && Number.isFinite(t.lat) && Number.isFinite(t.lon)) {
+    out.town = { label: t.label, lat: t.lat, lon: t.lon };
+  }
+  return out;
 }
 
 function sanitize(parsed) {

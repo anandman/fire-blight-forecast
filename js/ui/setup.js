@@ -1,0 +1,246 @@
+// Setup view: where the trees are (Leaflet map, location, town search) and the bloom groups.
+import { searchPlaces } from '../weather.js';
+import { validateGroup } from '../store.js';
+import { esc } from './render.js';
+
+const SEBASTOPOL = [38.402, -122.824];
+const NEAR_KM = 15;
+const GEO_OFF = 'Location is off for this site. Tap the map or search a town instead.';
+const $ = (id) => document.getElementById(id);
+
+let ctx = null;
+let leaflet = null;
+let map = null;
+let marker = null;
+let wired = false;
+let results = [];
+let probeId = 0;
+
+// Leaflet is loaded only when Setup is first shown.
+function loadLeaflet() {
+  if (leaflet) return leaflet;
+  leaflet = new Promise((resolve, reject) => {
+    const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'vendor/leaflet/leaflet.css' });
+    const js = Object.assign(document.createElement('script'), { src: 'vendor/leaflet/leaflet.js' });
+    let n = 0;
+    const done = () => { if (++n === 2) resolve(window.L); };
+    const fail = () => { leaflet = null; reject(new Error('Leaflet did not load')); };
+    css.onload = done; js.onload = done; css.onerror = fail; js.onerror = fail;
+    document.head.append(css, js);
+  });
+  return leaflet;
+}
+
+function distKm(a, b) {
+  const r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r;
+  const dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+
+const townName = (town) => town.label.split(',')[0];
+
+// Store the exact spot. A pin near the last searched town still reads "Near <town>".
+function setSpot(lat, lon, { town, fallback }) {
+  const prev = ctx.state.settings.location;
+  const anchor = town ?? prev?.town ?? null;
+  const near = anchor && distKm(anchor, { lat, lon }) <= NEAR_KM;
+  const loc = { lat, lon, label: near ? `Near ${townName(anchor)}` : fallback };
+  if (prev?.timezone) loc.timezone = prev.timezone;
+  if (near) loc.town = anchor;
+  ctx.state.settings.location = loc;
+  ctx.save();
+  placeMarker(lat, lon);
+  $('welcome').hidden = true;
+  ctx.onChange();
+  probe();
+}
+
+function placeMarker(lat, lon) {
+  if (!map) return;
+  if (!marker) {
+    marker = window.L.marker([lat, lon], { draggable: true, autoPan: true, title: 'Your trees', alt: 'Pin for your trees' }).addTo(map);
+    marker.on('dragend', () => {
+      const p = marker.getLatLng();
+      setSpot(p.lat, p.lng, { fallback: 'Your map pin' });
+    });
+  } else {
+    marker.setLatLng([lat, lon]);
+  }
+}
+
+async function ensureMap() {
+  let L;
+  try {
+    L = await loadLeaflet();
+  } catch {
+    $('map').innerHTML = '<p class="msg" style="padding:12px">The map didn\'t load. Search a town or use your location instead.</p>';
+    return;
+  }
+  if (map) { map.invalidateSize(); return; }
+  const loc = ctx.state.settings.location;
+  map = L.map($('map'), { center: loc ? [loc.lat, loc.lon] : SEBASTOPOL, zoom: loc ? 14 : 11 });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+  }).addTo(map);
+  map.on('click', (e) => setSpot(e.latlng.lat, e.latlng.lng, { fallback: 'Your map pin' }));
+  if (loc) placeMarker(loc.lat, loc.lon);
+}
+
+async function probe() {
+  const my = ++probeId;
+  const note = $('spotNote');
+  if (!ctx.state.settings.location) { note.textContent = ''; return; }
+  note.textContent = 'Getting the weather for this spot…';
+  try {
+    const w = await ctx.probeWeather();
+    if (my === probeId) note.textContent = `Weather for this spot, about ${w.elevationFt} ft up.`;
+  } catch (e) {
+    if (my === probeId) note.textContent = `${e.message || "Couldn't get the weather just now"}.`;
+  }
+}
+
+function useMyLocation() {
+  $('geoErr').textContent = '';
+  if (!navigator.geolocation) { $('geoErr').textContent = GEO_OFF; return; }
+  navigator.geolocation.getCurrentPosition(
+    (p) => {
+      const { latitude: lat, longitude: lon } = p.coords;
+      setSpot(lat, lon, { fallback: 'Your location' });
+      map?.setView([lat, lon], 15);
+    },
+    () => { $('geoErr').textContent = GEO_OFF; },
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 },
+  );
+}
+
+async function onSearch(e) {
+  e.preventDefault();
+  const name = $('town').value.trim();
+  const err = $('searchErr');
+  $('results').innerHTML = '';
+  results = [];
+  if (!name) { err.textContent = 'Type a town name first.'; return; }
+  err.textContent = '';
+  $('results').innerHTML = '<p class="note">Searching…</p>';
+  try {
+    results = await searchPlaces(name);
+  } catch {
+    $('results').innerHTML = '';
+    err.textContent = "Couldn't search just now. Try again, or tap the map.";
+    return;
+  }
+  if (results.length === 0) {
+    $('results').innerHTML = '';
+    err.textContent = 'No town found with that name. Check the spelling, or tap the map.';
+    return;
+  }
+  $('results').innerHTML = results.map((r, i) => `<button class="btn" type="button" data-k="${i}">${esc(r.label)}</button>`).join('');
+}
+
+function onPickResult(e) {
+  const b = e.target.closest('button[data-k]');
+  if (!b) return;
+  const r = results[Number(b.dataset.k)];
+  if (!r) return;
+  setSpot(r.lat, r.lon, { town: { label: r.label, lat: r.lat, lon: r.lon }, fallback: r.label });
+  map?.setView([r.lat, r.lon], 13);
+  $('results').innerHTML = '';
+  $('town').value = '';
+}
+
+// ---- Bloom groups ----
+
+function groupHtml(g, i, many) {
+  const crop = (c, word) => `<button type="button" data-crop="${c}" aria-pressed="${g.crop === c}">${word}</button>`;
+  return `<div class="plant" data-id="${esc(g.id)}">
+  <label for="gn-${i}">Name</label><input id="gn-${i}" data-f="name" value="${esc(g.name)}" autocomplete="off" aria-describedby="ge-${i}">
+  <div class="pick" role="group" aria-label="Crop" style="margin-top:14px">${crop('apple', 'Apple')}${crop('pear', 'Pear')}</div>
+  <div class="fields">
+    <div><label for="gb-${i}">First bloom</label><input id="gb-${i}" type="date" data-f="firstBloom" value="${esc(g.firstBloom ?? '')}" aria-describedby="gbh-${i} ge-${i}"><span class="src" id="gbh-${i}">First flower open on any tree in the group</span></div>
+    <div><label for="gp-${i}">Petal fall</label><input id="gp-${i}" type="date" data-f="petalFall" value="${esc(g.petalFall ?? '')}" aria-describedby="gph-${i} ge-${i}"><span class="src" id="gph-${i}">When the last tree drops its petals. Leave blank while still blooming</span></div>
+  </div>
+  <span class="err" id="ge-${i}" role="alert"></span>
+  ${many ? '<div class="pick" style="margin-top:12px"><button class="btn" type="button" data-remove>Remove this group</button></div>' : ''}
+</div>`;
+}
+
+function drawGroups() {
+  const gs = ctx.state.settings.groups;
+  $('groups').innerHTML = gs.map((g, i) => groupHtml(g, i, gs.length > 1)).join('');
+}
+
+const groupOf = (el) => {
+  const box = el.closest('.plant');
+  return box ? [box, ctx.state.settings.groups.find((g) => g.id === box.dataset.id)] : [null, null];
+};
+
+// Changes save at once when the group is valid; otherwise the message shows and the last good values stay.
+function onGroupInput(e) {
+  const [box, g] = groupOf(e.target);
+  if (!g || !e.target.dataset.f) return;
+  const val = (f) => box.querySelector(`[data-f="${f}"]`).value;
+  const cand = { ...g, name: val('name').trim(), firstBloom: val('firstBloom') || null, petalFall: val('petalFall') || null };
+  const msg = validateGroup(cand);
+  box.querySelector('.err').textContent = msg ?? '';
+  box.querySelectorAll('input[data-f]').forEach((inp) => {
+    if (msg) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid');
+  });
+  if (msg) return;
+  Object.assign(g, cand);
+  ctx.save();
+  ctx.onChange();
+}
+
+function onGroupClick(e) {
+  const [, g] = groupOf(e.target);
+  if (!g) return;
+  const cropBtn = e.target.closest('button[data-crop]');
+  if (cropBtn) {
+    g.crop = cropBtn.dataset.crop;
+    cropBtn.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === cropBtn)));
+    ctx.save();
+    return;
+  }
+  if (e.target.closest('button[data-remove]')) {
+    if (!window.confirm(`Remove ${g.name || 'this group'}?`)) return;
+    const s = ctx.state.settings;
+    s.groups = s.groups.filter((x) => x !== g);
+    if (!s.groups.some((x) => x.id === s.selectedGroupId)) s.selectedGroupId = s.groups[0].id;
+    ctx.save();
+    ctx.onChange();
+    drawGroups();
+  }
+}
+
+function addGroup() {
+  const s = ctx.state.settings;
+  const n = s.groups.filter((g) => g.crop === 'apple').length + 1;
+  s.groups.push({ id: `g${Date.now().toString(36)}`, name: `Apples ${n}`, crop: 'apple', firstBloom: null, petalFall: null });
+  ctx.save();
+  drawGroups();
+  $(`gn-${s.groups.length - 1}`).focus();
+}
+
+function wire() {
+  if (wired) return;
+  wired = true;
+  $('geoBtn').addEventListener('click', useMyLocation);
+  $('searchForm').addEventListener('submit', onSearch);
+  $('results').addEventListener('click', onPickResult);
+  $('groups').addEventListener('input', onGroupInput);
+  $('groups').addEventListener('click', onGroupClick);
+  $('addGroup').addEventListener('click', addGroup);
+}
+
+export async function showSetup(c) {
+  ctx = c;
+  wire();
+  $('welcome').hidden = Boolean(ctx.state.settings.location);
+  $('geoErr').textContent = '';
+  drawGroups();
+  probe();
+  await ensureMap();
+}

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Fire blight blossom-risk forecast for backyard apple and pear trees.">
+<title>Fire Blight Forecast</title>
+<link rel="preload" href="vendor/fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="vendor/fonts/atkinson-hyperlegible-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header class="top"><div class="in">
+  <h1><svg viewBox="-14 -14 28 28" aria-hidden="true"><ellipse class="pt" rx="5" ry="8" cy="-6"/><ellipse class="pt" rx="5" ry="8" cy="-6" transform="rotate(72)"/><ellipse class="pt" rx="5" ry="8" cy="-6" transform="rotate(144)"/><ellipse class="pt" rx="5" ry="8" cy="-6" transform="rotate(216)"/><ellipse class="pt" rx="5" ry="8" cy="-6" transform="rotate(288)"/><circle class="st" r="3.5"/></svg>Fire Blight Forecast</h1>
+  <div class="where" id="where">Set your spot in Setup</div>
+</div></header>
+
+<main class="wrap">
+  <p class="note" id="saveNote" role="status" hidden></p>
+
+  <section class="view" id="v-today" aria-labelledby="t-today">
+    <h2 id="t-today" class="sr">Today</h2>
+    <div class="pick" role="group" aria-label="Bloom group" id="groupPick"></div>
+    <div id="todayStatus"></div>
+    <div class="grid" id="todayGrid" hidden>
+      <div id="todayCard"></div>
+      <div>
+        <h2 style="margin-top:0">Next days</h2>
+        <ul class="rows" id="nextRows"></ul>
+        <div class="watch" id="watch"></div>
+      </div>
+    </div>
+    <p class="note" id="staleNote" hidden></p>
+  </section>
+
+  <section class="view season" id="v-season">
+    <h2 style="margin-top:4px">Look back at a past season</h2>
+    <p>Coming soon.</p>
+  </section>
+
+  <section class="view" id="v-setup">
+    <p class="msg" id="welcome" hidden><b>Set where your trees are and when they bloom. Everything stays on this phone.</b></p>
+    <h2 style="margin-top:4px">Where are your trees?</h2>
+    <div class="map" id="map" role="region" aria-label="Map with your pin"></div>
+    <p class="note" style="margin-top:8px">Tap the map to move the pin. Weather comes for this exact spot, adjusted for its height.</p>
+    <p class="msg" id="spotNote" role="status"></p>
+    <div class="pick"><button class="btn" type="button" id="geoBtn">Use my location</button></div>
+    <p class="err" id="geoErr" role="alert"></p>
+    <form class="search" id="searchForm">
+      <div style="flex:1 1 12em"><label for="town">Search a town</label><input id="town" type="search" autocomplete="off" enterkeyhint="search"></div>
+      <button class="btn" type="submit">Search</button>
+    </form>
+    <p class="err" id="searchErr" role="alert"></p>
+    <div class="results" id="results"></div>
+
+    <h2>Your bloom groups</h2>
+    <p class="note" style="margin-top:0">One for apples and one for pears is usually enough. Add another only for trees that bloom a week or more apart from the rest.</p>
+    <div id="groups"></div>
+    <div class="pick"><button class="btn" type="button" id="addGroup">Add a bloom group</button></div>
+    <p><a class="btn main" href="#today" id="doneBtn">See today's rating</a></p>
+  </section>
+
+  <section class="view" id="v-day">
+    <div class="back"><a class="btn" href="#today">‹ Back</a></div>
+    <div id="dayCard"></div>
+    <ul class="help" id="dayReasons" style="margin-top:12px"></ul>
+    <h2>Fix this day's weather</h2>
+    <p class="note">Use your own thermometer or rain gauge if you have them. The forecast updates at once.</p>
+    <form id="fixForm" novalidate>
+      <div class="fields">
+        <div><label for="mx">High °F <span class="src" id="mx-src">from weather service</span></label><input id="mx" inputmode="decimal" aria-describedby="mx-err"><span class="err" id="mx-err"></span></div>
+        <div><label for="mn">Low °F <span class="src" id="mn-src">from weather service</span></label><input id="mn" inputmode="decimal" aria-describedby="mn-err"><span class="err" id="mn-err"></span></div>
+        <div><label for="rn">Rain, inches <span class="src" id="rn-src">from weather service</span></label><input id="rn" inputmode="decimal" aria-describedby="rn-err"><span class="err" id="rn-err"></span></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="dew"> Dew or fog on the blossoms this morning</label>
+      <div class="pick"><button class="btn main" type="submit">Save</button><button class="btn" type="button" id="undoBtn">Undo my changes</button></div>
+      <p class="note" id="fixNote" role="status"></p>
+    </form>
+  </section>
+
+  <section class="view" id="v-about">
+    <h2 style="margin-top:4px">How to read this</h2>
+    <p>Fire blight gets into apple and pear trees mostly through open blossoms. Each bloom day gets one of four ratings, from four checks:</p>
+    <div class="legend" id="legend"></div>
+    <ul class="help">
+      <li><span class="mk">1</span><span>Blossoms open<small>From the bloom dates you enter.</small></span></li>
+      <li><span class="mk">2</span><span>Warm enough for bacteria to build up<small>Warmth over the last few days, while the oldest open blossoms are alive.</small></span></li>
+      <li><span class="mk">3</span><span>Rain or dew<small>Rain today, heavier rain yesterday, or dew you tick. Weather data can't see dew.</small></span></li>
+      <li><span class="mk">4</span><span>Warm enough to infect<small>A day averaging 60°F or more.</small></span></li>
+    </ul>
+    <p>All four together means infection is likely. Blossom blight shows up 1 to 4 weeks later; the page gives the date to look.</p>
+    <h2>A guide, not a guarantee</h2>
+    <p>This follows a fire blight model from the eastern US, published by Turechek and Biggs (2015). UC IPM says such models "have not yet been adequately validated under California conditions", so each day also shows UC's own North Coast rule. UC also suggests a first bloom spray when the mean temperature reaches 62°F in March, 60°F in April or 58°F in May. For what to do, see <a href="https://ipm.ucanr.edu/home-and-landscape/fire-blight/">UC IPM's fire blight page</a> and follow product labels.</p>
+    <p class="cite"><cite>Turechek, W. W., and Biggs, A. R. 2015. Maryblyt v. 7.1 for Windows: An improved fire blight forecasting program for apples and pears. Plant Health Progress 16:16-22. <a href="https://doi.org/10.1094/PHP-RS-14-0046">doi:10.1094/PHP-RS-14-0046</a>.</cite></p>
+    <p>Your location goes from this phone straight to Open-Meteo; nothing goes to us. Everything you enter stays on this device.</p>
+  </section>
+</main>
+
+<footer class="foot"><a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a></footer>
+
+<nav class="tabs" aria-label="Pages">
+  <a href="#today" data-v="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Today</a>
+  <a href="#season" data-v="season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Past years</a>
+  <a href="#setup" data-v="setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>Setup</a>
+  <a href="#about" data-v="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Help</a>
+</nav>
+</body>
+</html>

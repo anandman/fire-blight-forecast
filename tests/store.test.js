@@ -261,3 +261,19 @@ test('validateGroup returns null for a fine group', () => {
   const g = { id: 'g', name: 'Apples', crop: 'apple', firstBloom: '2027-04-01', petalFall: '2027-04-25' };
   assert.equal(validateGroup(g), null);
 });
+
+test('loadSettings keeps a location time zone and town anchor', () => {
+  const mem = new Map();
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const loc = { lat: 38.4, lon: -122.8, label: 'Near Sebastopol', timezone: 'America/Los_Angeles',
+    town: { label: 'Sebastopol, California', lat: 38.402, lon: -122.824 } };
+  saveSettings({ version: 1, location: loc, groups: [{ id: 'a', name: 'A', crop: 'apple', firstBloom: null, petalFall: null }], selectedGroupId: 'a', overrides: {} }, st);
+  assert.deepEqual(loadSettings(st).location, loc);
+});
+
+test('loadSettings drops a bad time zone or town', () => {
+  const mem = new Map();
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  saveSettings({ version: 1, location: { lat: 38.4, lon: -122.8, label: 'x', timezone: 5, town: { label: 'y', lat: 'a', lon: 1 } }, groups: [], overrides: {} }, st);
+  assert.deepEqual(loadSettings(st).location, { lat: 38.4, lon: -122.8, label: 'x' });
+});

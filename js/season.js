@@ -5,8 +5,9 @@ import { roundHalfEven1 } from './engine/heat.js';
 import { addDays, formatShort } from './dates.js';
 
 const RISK = ['low', 'mod', 'high', 'inf'];
-const MET = ['Blossoms open', 'Warm for bacteria', 'Rain or dew', 'Warm to infect'];
-const NOT_MET = ['No blossoms', 'Not warm for bacteria', 'No rain or dew', 'Not warm to infect'];
+// Short labels for the four checks, met and not met (shown on the day card).
+export const MET = ['Blossoms open', 'Warm for bacteria', 'Rain or dew', 'Warm to infect'];
+export const NOT_MET = ['No blossoms', 'Not warm for bacteria', 'No rain or dew', 'Not warm to infect'];
 
 const has = (v) => v !== null && v !== undefined && !Number.isNaN(v);
 const fmtF = (x) => String(roundHalfEven1(x));
