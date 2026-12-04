@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ucDegreeHours, ucLine } from '../js/engine/uc-rule.js';
 import { buildSeason, weatherRange } from '../js/season.js';
 
 const wx = (date, max, min, rain = 0) => ({ date, max, min, rain });
@@ -99,4 +100,27 @@ test('reasons copy for met and unmet checks', () => {
 
 test('weatherRange', () => {
   assert.deepEqual(weatherRange(group(), '2027-04-13'), { start: '2027-03-31', end: '2027-04-19' });
+});
+
+test('reasons show temperatures to one decimal, dropping .0', () => {
+  const a = buildSeason({ weather: [wx('2027-04-01', 75, 44)], group: group(), overrides: {}, today: '2027-04-05' });
+  assert.equal(a.days[0].reasons[3], 'Too cool to infect: average 59.5°F (needs 60°F)');
+  const b = buildSeason({ weather: [wx('2027-04-01', 70, 50)], group: group(), overrides: {}, today: '2027-04-05' });
+  assert.equal(b.days[0].reasons[3], 'Warm enough to infect: average 60°F');
+  const c = buildSeason({ weather: [wx('2027-04-01', 70, 31.5)], group: group(), overrides: {}, today: '2027-04-05' });
+  assert.equal(c.days[0].reasons[1], 'Freezing night (31.5°F) knocked the bacteria back to zero');
+});
+
+test('UC accumulation starts at first bloom, not at the before day', () => {
+  const w = [wx('2027-03-31', 90, 70), ...warm4()];
+  const s = buildSeason({ weather: w, group: group(), overrides: {}, today: '2027-04-10' });
+  const dh = ucDegreeHours(warm4(), 0);
+  assert.equal(s.days[0].uc, null);
+  for (let i = 0; i < 4; i++) assert.equal(s.days[i + 1].uc, ucLine(dh[i]));
+});
+
+test('rain takes precedence over a dew tick in the reason', () => {
+  const w = [wx('2027-04-01', 80, 60, 0.05)];
+  const s = buildSeason({ weather: w, group: group(), overrides: { '2027-04-01': { dew: true } }, today: '2027-04-05' });
+  assert.equal(s.days[0].reasons[2], 'Rain: 0.05 in');
 });

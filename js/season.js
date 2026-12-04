@@ -1,7 +1,7 @@
 // Season view model: weather + bloom group + the member's overrides -> what the page shows per day.
 import { predict } from './engine/model.js';
 import { ucDegreeHours, ucLine } from './engine/uc-rule.js';
-import { roundHalfEven } from './engine/heat.js';
+import { roundHalfEven1 } from './engine/heat.js';
 import { addDays, formatShort } from './dates.js';
 
 const RISK = ['low', 'mod', 'high', 'inf'];
@@ -9,7 +9,7 @@ const MET = ['Blossoms open', 'Warm for bacteria', 'Rain or dew', 'Warm to infec
 const NOT_MET = ['No blossoms', 'Not warm for bacteria', 'No rain or dew', 'Not warm to infect'];
 
 const has = (v) => v !== null && v !== undefined && !Number.isNaN(v);
-const whole = (x) => roundHalfEven(x);
+const fmtF = (x) => String(roundHalfEven1(x));
 const inches = (x) => x.toFixed(2);
 
 export function weatherRange(group, today, forecastDays = 7) {
@@ -37,9 +37,9 @@ function reasonsFor(m, w, prevRain, isForecast) {
   const eip = m.eip;
   const reasons = ['Blossoms open'];
   if (flags.h) reasons.push(`Warm enough for bacteria to build up (${eip}% of the level that allows infection)`);
-  else if (m.kill) reasons.push(`Hard freeze (${whole(w.min)}°F) killed open blossoms; the count starts again tomorrow`);
-  else if (m.freeze) reasons.push(`Freezing night (${whole(w.min)}°F) knocked the bacteria back to zero`);
-  else if (m.cool) reasons.push(`Cool day (high ${whole(w.max)}°F) knocked the bacteria back: ${eip}% of the level that allows infection`);
+  else if (m.kill) reasons.push(`Hard freeze (${fmtF(w.min)}°F) killed open blossoms; the count starts again tomorrow`);
+  else if (m.freeze) reasons.push(`Freezing night (${fmtF(w.min)}°F) knocked the bacteria back to zero`);
+  else if (m.cool) reasons.push(`Cool day (high ${fmtF(w.max)}°F) knocked the bacteria back: ${eip}% of the level that allows infection`);
   else reasons.push(`Not warm enough yet for bacteria to build up: ${eip}% of the level that allows infection`);
 
   const rain = w.rain ?? 0;
@@ -53,8 +53,8 @@ function reasonsFor(m, w, prevRain, isForecast) {
       : "No rain, and dew can't be seen in weather data. Tick dew if you saw it.");
   }
   reasons.push(flags.t
-    ? `Warm enough to infect: average ${whole(m.avg)}°F`
-    : `Too cool to infect: average ${whole(m.avg)}°F (needs 60°F)`);
+    ? `Warm enough to infect: average ${fmtF(m.avg)}°F`
+    : `Too cool to infect: average ${fmtF(m.avg)}°F (needs 60°F)`);
   return reasons;
 }
 
