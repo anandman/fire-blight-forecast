@@ -1,4 +1,5 @@
 // Settings storage and override validation. Overrides are keyed by date and shared by all bloom groups.
+import { validTimeZone } from './dates.js';
 const KEY = 'fbf.settings';
 
 const defaultGroups = () => [
@@ -20,7 +21,7 @@ function sanitizeLocation(loc) {
   if (!isObject(loc) || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lon)) return null;
   const out = { lat: loc.lat, lon: loc.lon, label: typeof loc.label === 'string' ? loc.label : '' };
   // The location's IANA time zone, learned from the first weather fetch.
-  if (typeof loc.timezone === 'string' && loc.timezone) out.timezone = loc.timezone;
+  if (validTimeZone(loc.timezone)) out.timezone = loc.timezone;
   // The town last picked in search, so a nearby map pin can still read "Near <town>".
   const t = loc.town;
   if (isObject(t) && typeof t.label === 'string' && Number.isFinite(t.lat) && Number.isFinite(t.lon)) {

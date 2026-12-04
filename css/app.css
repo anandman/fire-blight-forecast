@@ -91,7 +91,7 @@ input + .src{display:block;margin-top:4px;font-size:15px}
 
 .map{position:relative;z-index:0;border-radius:12px;overflow:hidden;border:2px solid var(--ink);height:280px;background:var(--field)}
 .map .leaflet-control-attribution{font-size:13px}
-.map .leaflet-control-zoom a{width:44px;height:44px;line-height:44px;font-size:24px}
+.map.leaflet-touch .leaflet-bar a,.map .leaflet-bar a.leaflet-control-zoom-in,.map .leaflet-bar a.leaflet-control-zoom-out{width:48px;height:48px;line-height:48px;font-size:26px}
 .search{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
 .search input{flex:1 1 12em}
 .results{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:8px 0}
@@ -110,5 +110,6 @@ input + .src{display:block;margin-top:4px;font-size:15px}
 .help small{display:block;font-size:15px;color:var(--soft)}
 cite{font-style:normal}
 .cite{font-size:15px;color:var(--soft)}
+.foot a,.cite a{display:inline-flex;align-items:center;min-height:48px}
 .foot{max-width:1120px;margin:24px auto 0;padding:12px max(16px,4vw);border-top:1px solid var(--line);font-size:15px;color:var(--soft)}
 .pt{fill:#fff;stroke:var(--ink);stroke-width:1.5}.st{fill:var(--mod)}

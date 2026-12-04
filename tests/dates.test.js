@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addDays, daysBetween, todayIn, formatDay, formatShort } from '../js/dates.js';
+import { addDays, daysBetween, todayIn, formatDay, formatShort, validTimeZone } from '../js/dates.js';
 
 test('addDays crosses DST and month ends', () => {
   assert.equal(addDays('2027-03-13', 1), '2027-03-14');
@@ -16,4 +16,12 @@ test('todayIn uses the given time zone', () => {
 test('formatDay and formatShort', () => {
   assert.equal(formatDay('2027-04-13'), 'Tue Apr 13');
   assert.equal(formatShort('2027-04-13'), 'Apr 13');
+});
+
+test('validTimeZone accepts IANA zones and rejects junk', () => {
+  assert.equal(validTimeZone('America/Los_Angeles'), true);
+  assert.equal(validTimeZone('Mars/Olympus'), false);
+  assert.equal(validTimeZone(''), false);
+  assert.equal(validTimeZone(5), false);
+  assert.equal(validTimeZone(undefined), false);
 });

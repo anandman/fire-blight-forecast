@@ -2,7 +2,7 @@
 import { loadSettings, saveSettings, parseOverride } from './store.js';
 import { fetchWeather, weatherUrl, WeatherError } from './weather.js';
 import { buildSeason, weatherRange } from './season.js';
-import { todayIn, formatDay } from './dates.js';
+import { todayIn, formatDay, validTimeZone } from './dates.js';
 import { esc, card, row, legend, watch, whereLine } from './ui/render.js';
 import { showSetup } from './ui/setup.js';
 
@@ -10,6 +10,7 @@ const DEFAULT_TZ = 'America/Los_Angeles';
 const MEMO_MS = 30 * 60 * 1000;
 const SAVE_FAIL = "Couldn't save on this phone; changes last until you close the page.";
 const $ = (id) => document.getElementById(id);
+const FIELDS = { max: 'mx', min: 'mn', rain: 'rn' }; // override field -> input id
 
 const state = {
   settings: loadSettings(),
@@ -21,13 +22,17 @@ function sessionCache() {
   try { return globalThis.sessionStorage ?? null; } catch { return null; }
 }
 
-export function save() {
+function save() {
   const ok = saveSettings(state.settings);
   if (!ok) { $('saveNote').textContent = SAVE_FAIL; $('saveNote').hidden = false; }
   return ok;
 }
 
-const getToday = () => todayIn(state.settings.location?.timezone || DEFAULT_TZ);
+const zone = () => {
+  const tz = state.settings.location?.timezone;
+  return validTimeZone(tz) ? tz : DEFAULT_TZ;
+};
+const getToday = () => todayIn(zone());
 const currentGroup = () => {
   const s = state.settings;
   return s.groups.find((g) => g.id === s.selectedGroupId) ?? s.groups[0];
@@ -48,8 +53,10 @@ async function getWeather(params) {
   state.memo.set(key, { at: Date.now(), promise });
   promise.catch(() => state.memo.delete(key));
   const w = await promise;
+  // A stale (cached-after-failure) result is shown but not kept, so the next render tries the network again.
+  if (w.stale && state.memo.get(key)?.promise === promise) state.memo.delete(key);
   const loc = state.settings.location;
-  if (loc && w.timezone && loc.timezone !== w.timezone && loc.lat === params.lat && loc.lon === params.lon) {
+  if (loc && validTimeZone(w.timezone) && loc.timezone !== w.timezone && loc.lat === params.lat && loc.lon === params.lon) {
     loc.timezone = w.timezone;
     save();
   }
@@ -57,11 +64,12 @@ async function getWeather(params) {
 }
 
 // Weather for the Setup page's "about N ft up" line: the group's range if bloom has started, else just today.
-export async function probeWeather() {
+async function probeWeather() {
   const loc = state.settings.location;
   const g = currentGroup();
   const today = getToday();
-  const range = g.firstBloom && g.firstBloom <= today ? weatherRange(g, today) : { start: today, end: today };
+  const r = g.firstBloom && g.firstBloom <= today ? weatherRange(g, today) : null;
+  const range = r && r.start <= r.end ? r : { start: today, end: today };
   return getWeather({ lat: loc.lat, lon: loc.lon, ...range, today });
 }
 
@@ -74,6 +82,7 @@ async function loadSeason() {
   if (!g.firstBloom) return { kind: 'no-bloom-date', g };
   if (g.firstBloom > today) return { kind: 'not-started', g };
   try {
+    // firstBloom <= today here, so the range is non-null and start <= end.
     const params = () => ({ lat: loc.lat, lon: loc.lon, ...weatherRange(g, today), today });
     let w = await getWeather(params());
     const t2 = getToday(); // the fetch may have taught us the real time zone
@@ -117,7 +126,7 @@ function drawGroupPick() {
 }
 
 const timeOf = (ms) => new Date(ms).toLocaleString('en-US', {
-  timeZone: state.settings.location?.timezone || DEFAULT_TZ, weekday: 'short', hour: 'numeric', minute: '2-digit',
+  timeZone: zone(), weekday: 'short', hour: 'numeric', minute: '2-digit',
 });
 
 function staleLine(w) {
@@ -184,7 +193,7 @@ async function renderDay(my, date) {
   $('dayReasons').innerHTML = day.reasons
     ? day.reasons.map((txt, i) => {
       const ok = day.checks[i];
-      return `<li class="${ok ? 'yes' : 'no'}"><span class="mk" aria-label="${ok ? 'Yes' : 'No'}">${ok ? '✓' : '✕'}</span><span>${esc(txt)}</span></li>`;
+      return `<li class="${ok ? 'yes' : 'no'}"><span class="mk" aria-hidden="true">${ok ? '✓' : '✕'}</span><span>${esc(txt)}</span></li>`;
     }).join('')
     : '';
   $('dayReasons').hidden = !day.reasons;
@@ -192,8 +201,7 @@ async function renderDay(my, date) {
   const service = r.w.days.find((d) => d.date === date) ?? {};
   const form = $('fixForm');
   form.dataset.date = date;
-  const fields = { max: 'mx', min: 'mn', rain: 'rn' };
-  for (const [k, id] of Object.entries(fields)) {
+  for (const [k, id] of Object.entries(FIELDS)) {
     const own = day.weather.own[k];
     const v = day.weather[k];
     $(id).value = v == null ? '' : String(v);
@@ -212,10 +220,9 @@ async function renderDay(my, date) {
 function onFixSubmit(e) {
   e.preventDefault();
   const date = e.currentTarget.dataset.date;
-  const fields = { max: 'mx', min: 'mn', rain: 'rn' };
   const form = { dew: $('dew').checked };
   const service = {};
-  for (const [k, id] of Object.entries(fields)) {
+  for (const [k, id] of Object.entries(FIELDS)) {
     const el = $(id);
     const text = el.value.trim();
     service[k] = el.dataset.service;
@@ -223,13 +230,13 @@ function onFixSubmit(e) {
     form[k] = !el.dataset.own && text === el.dataset.service ? '' : text;
   }
   const res = parseOverride(form, service);
-  for (const [k, id] of Object.entries(fields)) {
+  for (const [k, id] of Object.entries(FIELDS)) {
     const msg = res.ok ? '' : res.errors[k] ?? '';
     $(`${id}-err`).textContent = msg;
     if (msg) $(id).setAttribute('aria-invalid', 'true'); else $(id).removeAttribute('aria-invalid');
   }
   if (!res.ok) {
-    const first = Object.entries(fields).find(([k]) => res.errors[k]);
+    const first = Object.entries(FIELDS).find(([k]) => res.errors[k]);
     if (first) $(first[1]).focus();
     return;
   }
@@ -248,7 +255,7 @@ function onUndo() {
   render();
 }
 
-export async function render() {
+async function render() {
   const my = ++token;
   const r = route();
   showView(r.view);

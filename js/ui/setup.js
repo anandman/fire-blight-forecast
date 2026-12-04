@@ -1,6 +1,7 @@
 // Setup view: where the trees are (Leaflet map, location, town search) and the bloom groups.
 import { searchPlaces } from '../weather.js';
 import { validateGroup } from '../store.js';
+import { validTimeZone } from '../dates.js';
 import { esc } from './render.js';
 
 const SEBASTOPOL = [38.402, -122.824];
@@ -47,7 +48,7 @@ function setSpot(lat, lon, { town, fallback }) {
   const anchor = town ?? prev?.town ?? null;
   const near = anchor && distKm(anchor, { lat, lon }) <= NEAR_KM;
   const loc = { lat, lon, label: near ? `Near ${townName(anchor)}` : fallback };
-  if (prev?.timezone) loc.timezone = prev.timezone;
+  if (validTimeZone(prev?.timezone)) loc.timezone = prev.timezone;
   if (near) loc.town = anchor;
   ctx.state.settings.location = loc;
   ctx.save();
@@ -185,8 +186,10 @@ function onGroupInput(e) {
   const cand = { ...g, name: val('name').trim(), firstBloom: val('firstBloom') || null, petalFall: val('petalFall') || null };
   const msg = validateGroup(cand);
   box.querySelector('.err').textContent = msg ?? '';
+  // Mark only the field the message is about: the name, or petal fall for the date order.
+  const bad = !msg ? null : cand.name === '' ? 'name' : 'petalFall';
   box.querySelectorAll('input[data-f]').forEach((inp) => {
-    if (msg) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid');
+    if (inp.dataset.f === bad) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid');
   });
   if (msg) return;
   Object.assign(g, cand);

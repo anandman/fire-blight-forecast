@@ -277,3 +277,10 @@ test('loadSettings drops a bad time zone or town', () => {
   saveSettings({ version: 1, location: { lat: 38.4, lon: -122.8, label: 'x', timezone: 5, town: { label: 'y', lat: 'a', lon: 1 } }, groups: [], overrides: {} }, st);
   assert.deepEqual(loadSettings(st).location, { lat: 38.4, lon: -122.8, label: 'x' });
 });
+
+test('loadSettings drops an unknown time zone but keeps the location', () => {
+  const mem = new Map();
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  saveSettings({ version: 1, location: { lat: 38.4, lon: -122.8, label: 'x', timezone: 'Mars/Olympus' }, groups: [], overrides: {} }, st);
+  assert.deepEqual(loadSettings(st).location, { lat: 38.4, lon: -122.8, label: 'x' });
+});

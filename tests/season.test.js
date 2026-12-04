@@ -124,3 +124,12 @@ test('rain takes precedence over a dew tick in the reason', () => {
   const s = buildSeason({ weather: w, group: group(), overrides: { '2027-04-01': { dew: true } }, today: '2027-04-05' });
   assert.equal(s.days[0].reasons[2], 'Rain: 0.05 in');
 });
+
+test('weatherRange is null without a first-bloom date', () => {
+  assert.equal(weatherRange(group({ firstBloom: null }), '2027-04-13'), null);
+});
+
+test('weatherRange start is after end when bloom is more than 6 days away', () => {
+  const r = weatherRange(group({ firstBloom: '2027-04-25' }), '2027-04-13');
+  assert.ok(r.start > r.end);
+});

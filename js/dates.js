@@ -16,6 +16,17 @@ export function daysBetween(a, b) {
   return Math.round((toMs(b) - toMs(a)) / 86400000);
 }
 
+// True when the runtime knows this IANA time zone (todayIn would throw a RangeError otherwise).
+export function validTimeZone(tz) {
+  if (typeof tz !== 'string' || tz === '') return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function todayIn(timeZone, now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
   const get = (t) => parts.find((p) => p.type === t).value;

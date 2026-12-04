@@ -13,7 +13,13 @@ const has = (v) => v !== null && v !== undefined && !Number.isNaN(v);
 const fmtF = (x) => String(roundHalfEven1(x));
 const inches = (x) => x.toFixed(2);
 
+/**
+ * Dates to fetch for a group: the day before first bloom through the last forecast day.
+ * Returns null when the group has no first-bloom date. When first bloom is more than
+ * forecastDays - 1 days after today, start > end: callers treat that as "not started" and don't fetch.
+ */
 export function weatherRange(group, today, forecastDays = 7) {
+  if (!group.firstBloom) return null;
   return { start: addDays(group.firstBloom, -1), end: addDays(today, forecastDays - 1) };
 }
 
