@@ -42,12 +42,14 @@ test('pear window is 120 DD40', () => {
 test('cool-day counter carries over between days (2.7 quirk)', () => {
   const d = [
     { max: 64, min: 50, wet: 0, stage: 'none' },
-    bloom(64, 50), bloom(80, 50), bloom(64, 50), bloom(64, 50), bloom(80, 55),
+    bloom(64, 50), bloom(80, 50), bloom(64, 50), bloom(64, 50), bloom(80, 55), bloom(80, 55),
   ];
   const { days } = predict(d, 'apple');
-  assert.deepEqual(days.map((x) => x.eip), [0, 0, 61, 41, 20, 81]);
-  assert.deepEqual(days.map((x) => x.ch), [null, 0, 120, 80, 40, 160]);
-  assert.deepEqual(days.map((x) => x.bhwtr), ['-', '+---L', '+--+M', '+---L', '+---L', '+--+M']);
+  assert.deepEqual(days.slice(0, 6).map((x) => x.eip), [0, 0, 61, 41, 20, 81]);
+  assert.deepEqual(days.slice(0, 6).map((x) => x.ch), [null, 0, 120, 80, 40, 160]);
+  assert.deepEqual(days.slice(0, 6).map((x) => x.bhwtr), ['-', '+---L', '+--+M', '+---L', '+---L', '+--+M']);
+  // carried count reaches 3 at day 6 step j=1, restarting the window at day 5
+  assert.equal(days[6].ws, 5);
 });
 
 test('EIP at or above 200 suspends the cool rule (2.8)', () => {
