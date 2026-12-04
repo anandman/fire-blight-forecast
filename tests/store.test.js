@@ -11,6 +11,13 @@ const memory = (initial = {}) => {
   };
 };
 
+const broken = () => ({
+  getItem() { throw new Error('SecurityError'); },
+  setItem() { throw new Error('QuotaExceededError'); },
+});
+
+const stored = (value) => memory({ 'fbf.settings': typeof value === 'string' ? value : JSON.stringify(value) });
+
 const DEFAULTS = {
   version: 1,
   location: null,
@@ -35,18 +42,71 @@ test('loadSettings returns fresh defaults that callers can mutate safely', () =>
 });
 
 test('loadSettings returns defaults for corrupt JSON without throwing', () => {
-  assert.deepEqual(loadSettings(memory({ 'fbf.settings': '{not json' })), DEFAULTS);
+  assert.deepEqual(loadSettings(stored('{not json')), DEFAULTS);
 });
 
 test('loadSettings returns defaults for a non-object or wrong-version payload', () => {
-  assert.deepEqual(loadSettings(memory({ 'fbf.settings': 'null' })), DEFAULTS);
-  assert.deepEqual(loadSettings(memory({ 'fbf.settings': '{"version":2}' })), DEFAULTS);
+  assert.deepEqual(loadSettings(stored('null')), DEFAULTS);
+  assert.deepEqual(loadSettings(stored('{"version":2}')), DEFAULTS);
+});
+
+test('loadSettings returns defaults when getItem throws', () => {
+  assert.deepEqual(loadSettings(broken()), DEFAULTS);
+});
+
+test('loadSettings returns defaults when the localStorage getter throws', () => {
+  const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() { throw new Error('SecurityError'); },
+  });
+  try {
+    assert.deepEqual(loadSettings(), DEFAULTS);
+    assert.equal(saveSettings(DEFAULTS), false);
+  } finally {
+    if (desc) Object.defineProperty(globalThis, 'localStorage', desc);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('loadSettings with no storage available returns defaults', () => {
+  assert.deepEqual(loadSettings(), DEFAULTS);
 });
 
 test('loadSettings reads the fbf.settings key', () => {
-  const stored = { ...DEFAULTS, location: { lat: 38.4, lon: -122.8, label: 'Sebastopol' } };
-  const storage = memory({ 'fbf.settings': JSON.stringify(stored) });
-  assert.deepEqual(loadSettings(storage), stored);
+  const value = { ...DEFAULTS, location: { lat: 38.4, lon: -122.8, label: 'Sebastopol' } };
+  assert.deepEqual(loadSettings(stored(value)), value);
+});
+
+test('loadSettings drops non-object group entries', () => {
+  const s = loadSettings(stored({ ...DEFAULTS, groups: [null, 'x', 7, DEFAULTS.groups[0]] }));
+  assert.deepEqual(s.groups, [DEFAULTS.groups[0]]);
+});
+
+test('loadSettings falls back to default groups when groups is empty or invalid', () => {
+  for (const groups of [[], [null], 'apples', {}]) {
+    assert.deepEqual(loadSettings(stored({ ...DEFAULTS, groups })).groups, DEFAULTS.groups);
+  }
+});
+
+test('loadSettings points selectedGroupId at the first group when it matches none', () => {
+  assert.equal(loadSettings(stored({ ...DEFAULTS, selectedGroupId: 'plums' })).selectedGroupId, 'apples');
+  const onlyPears = { ...DEFAULTS, groups: [DEFAULTS.groups[1]], selectedGroupId: 'apples' };
+  assert.equal(loadSettings(stored(onlyPears)).selectedGroupId, 'pears');
+});
+
+test('loadSettings replaces non-object overrides with {}', () => {
+  for (const overrides of [[], null, 'x', 3]) {
+    assert.deepEqual(loadSettings(stored({ ...DEFAULTS, overrides })).overrides, {});
+  }
+});
+
+test('loadSettings keeps location only when lat and lon are finite numbers', () => {
+  for (const location of [{ lat: '38', lon: -122 }, { lat: 38 }, { lat: null, lon: -122 }]) {
+    assert.equal(loadSettings(stored({ ...DEFAULTS, location })).location, null);
+  }
+  const ok = { lat: 38.4, lon: -122.8, label: 'Sebastopol' };
+  assert.deepEqual(loadSettings(stored({ ...DEFAULTS, location: ok })).location, ok);
 });
 
 test('saveSettings then loadSettings round-trips under fbf.settings', () => {
@@ -57,13 +117,25 @@ test('saveSettings then loadSettings round-trips under fbf.settings', () => {
     groups: [{ id: 'apples', name: 'Apples', crop: 'apple', firstBloom: '2027-04-01', petalFall: '2027-04-20' }],
     overrides: { '2027-04-02': { max: 70, dew: true } },
   };
-  saveSettings(s, storage);
+  assert.equal(saveSettings(s, storage), true);
   assert.ok(storage.data.has('fbf.settings'));
   assert.deepEqual(loadSettings(storage), s);
 });
 
-test('saveSettings returns undefined', () => {
-  assert.equal(saveSettings(DEFAULTS, memory()), undefined);
+test('saveSettings returns true when the write succeeds', () => {
+  assert.equal(saveSettings(DEFAULTS, memory()), true);
+});
+
+test('saveSettings returns false when setItem throws', () => {
+  assert.equal(saveSettings(DEFAULTS, broken()), false);
+});
+
+test('saveSettings returns false with no storage available instead of throwing', () => {
+  assert.equal(saveSettings(DEFAULTS), false);
+});
+
+test('parseOverride with no arguments returns an empty value', () => {
+  assert.deepEqual(parseOverride(), { ok: true, value: {} });
 });
 
 test('parseOverride omits blank fields and keeps a valid partial override', () => {
@@ -101,8 +173,18 @@ test('parseOverride rejects non-finite numbers', () => {
   assert.equal(parseOverride(form({ rain: 'NaN' })).ok, false);
 });
 
-test('parseOverride accepts any value Number() parses to a finite number', () => {
-  assert.deepEqual(parseOverride(form({ max: '0x10' })), { ok: true, value: { max: 16 } });
+test('parseOverride accepts plain decimal numbers with optional sign', () => {
+  assert.deepEqual(parseOverride(form({ max: '+71.5', min: '-3', rain: '.25' })),
+    { ok: true, value: { max: 71.5, min: -3, rain: 0.25 } });
+});
+
+test('parseOverride rejects hex and exponent notation', () => {
+  for (const text of ['0x10', '1e3']) {
+    assert.deepEqual(
+      parseOverride(form({ max: text })),
+      { ok: false, errors: { max: 'Enter a number, or leave it blank' } },
+    );
+  }
 });
 
 test('parseOverride reports a negative rain', () => {

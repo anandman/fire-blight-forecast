@@ -1,50 +1,80 @@
 // Settings storage and override validation. Overrides are keyed by date and shared by all bloom groups.
 const KEY = 'fbf.settings';
 
+const defaultGroups = () => [
+  { id: 'apples', name: 'Apples', crop: 'apple', firstBloom: null, petalFall: null },
+  { id: 'pears', name: 'Pears', crop: 'pear', firstBloom: null, petalFall: null },
+];
+
 const defaults = () => ({
   version: 1,
   location: null,
-  groups: [
-    { id: 'apples', name: 'Apples', crop: 'apple', firstBloom: null, petalFall: null },
-    { id: 'pears', name: 'Pears', crop: 'pear', firstBloom: null, petalFall: null },
-  ],
+  groups: defaultGroups(),
   selectedGroupId: 'apples',
   overrides: {},
 });
 
-// Lazy: globalThis.localStorage is read at call time, so importing this module in Node never throws.
-export function loadSettings(storage = globalThis.localStorage) {
+const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+
+function sanitizeLocation(loc) {
+  if (!isObject(loc) || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lon)) return null;
+  return { lat: loc.lat, lon: loc.lon, label: typeof loc.label === 'string' ? loc.label : '' };
+}
+
+function sanitize(parsed) {
+  const groups = Array.isArray(parsed.groups) ? parsed.groups.filter(isObject) : [];
+  const finalGroups = groups.length > 0 ? groups : defaultGroups();
+  const selected = finalGroups.some((g) => g.id === parsed.selectedGroupId)
+    ? parsed.selectedGroupId
+    : finalGroups[0].id;
+  return {
+    version: 1,
+    location: sanitizeLocation(parsed.location),
+    groups: finalGroups,
+    selectedGroupId: selected,
+    overrides: isObject(parsed.overrides) ? parsed.overrides : {},
+  };
+}
+
+// Never throws: blocked storage, a throwing getter, corrupt JSON or a wrong shape all give the defaults.
+export function loadSettings(storage) {
   try {
-    const raw = storage?.getItem(KEY);
+    const store = storage ?? globalThis.localStorage;
+    const raw = store.getItem(KEY);
     if (raw == null) return defaults();
     const parsed = JSON.parse(raw);
-    if (parsed === null || typeof parsed !== 'object' || parsed.version !== 1) return defaults();
-    const d = defaults();
-    return {
-      version: 1,
-      location: parsed.location ?? null,
-      groups: Array.isArray(parsed.groups) ? parsed.groups : d.groups,
-      selectedGroupId: typeof parsed.selectedGroupId === 'string' ? parsed.selectedGroupId : null,
-      overrides: parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {},
-    };
+    if (!isObject(parsed) || parsed.version !== 1) return defaults();
+    return sanitize(parsed);
   } catch {
     return defaults();
   }
 }
 
-export function saveSettings(s, storage = globalThis.localStorage) {
-  storage.setItem(KEY, JSON.stringify(s));
+// Never throws: returns true when saved, false on any failure (quota, blocked storage, no storage).
+export function saveSettings(s, storage) {
+  try {
+    (storage ?? globalThis.localStorage).setItem(KEY, JSON.stringify(s));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-const num = (x) => (x !== null && x !== undefined && Number.isFinite(Number(x)) ? Number(x) : null);
+const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
 
-export function parseOverride(form, service = {}) {
+const num = (x) => {
+  if (typeof x === 'number') return Number.isFinite(x) ? x : null;
+  if (typeof x !== 'string') return null;
+  const t = x.trim();
+  return DECIMAL.test(t) ? Number(t) : null;
+};
+
+export function parseOverride(form = {}, service = {}) {
   const errors = {};
   const value = {};
-  const read = (field) => String(form[field] ?? '').trim();
 
   for (const field of ['max', 'min', 'rain']) {
-    const text = read(field);
+    const text = String(form[field] ?? '').trim();
     if (text === '') continue;
     const n = num(text);
     if (n === null) errors[field] = 'Enter a number, or leave it blank';
