@@ -41,3 +41,10 @@ test('degreeHours', () => {
   assert.equal(degreeHours(2.5), 60);
   assert.equal(degreeHours(1 / 48), 0);
 });
+
+test('singleSine max above cap branches (oracle values)', () => {
+  assert.equal(singleSine(60, 100, 40, 90), 38);
+  assert.equal(singleSine(60, 100, 65, 90), 14);
+  assert.equal(singleSine(30, 100, 40, 90), 25);
+  assert.equal(singleSine(30, 100, 65, 90), 10);
+});
