@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ucDegreeHours, ucLine } from '../js/engine/uc-rule.js';
-import { buildSeason, weatherRange } from '../js/season.js';
+import { buildSeason, weatherRange, seasonState, earlierDays } from '../js/season.js';
 
 const wx = (date, max, min, rain = 0) => ({ date, max, min, rain });
 const group = (over = {}) => ({ id: 'g', name: 'G', crop: 'apple', firstBloom: '2027-04-01', petalFall: null, ...over });
@@ -33,7 +33,7 @@ test('null weather stops ratings', () => {
   const w = [...warm4(), wx('2027-04-05', null, null, null), wx('2027-04-06', null, null, null)];
   const s = buildSeason({ weather: w, group: group(), overrides: {}, today: '2027-04-10' });
   assert.equal(s.days[4].stage, 'nodata');
-  assert.equal(s.days[5].risk, 'none');
+  assert.equal(s.days[5].risk, 'na');
   assert.equal(s.days[5].cond, 'No weather yet');
   assert.equal(s.days[5].checks, null);
   assert.equal(s.lastDataDate, '2027-04-04');
@@ -132,4 +132,48 @@ test('weatherRange is null without a first-bloom date', () => {
 test('weatherRange start is after end when bloom is more than 6 days away', () => {
   const r = weatherRange(group({ firstBloom: '2027-04-25' }), '2027-04-13');
   assert.ok(r.start > r.end);
+});
+
+test('before and nodata days are unrated (na); after days are none', () => {
+  const w = [wx('2027-03-31', 75, 50), ...warm4(), wx('2027-04-05', 75, 50), wx('2027-04-06', null, null, null)];
+  const s = buildSeason({ weather: w, group: group({ petalFall: '2027-04-05' }), overrides: {}, today: '2027-04-04' });
+  assert.equal(s.days[0].stage, 'before');
+  assert.equal(s.days[0].risk, 'na');
+  assert.equal(s.days[5].stage, 'after');
+  assert.equal(s.days[5].risk, 'none');
+  assert.equal(s.days[6].stage, 'nodata');
+  assert.equal(s.days[6].risk, 'na');
+});
+
+test('hard freeze reason', () => {
+  const w = [wx('2027-04-01', 80, 50), wx('2027-04-02', 80, 50), wx('2027-04-03', 70, 24)];
+  const s = buildSeason({ weather: w, group: group(), overrides: {}, today: '2027-04-05' });
+  assert.equal(s.days[2].reasons[1], 'Hard freeze (24°F) set the bacteria count back to zero; it starts again tomorrow');
+});
+
+test('seasonState: no date, not started, ok', () => {
+  assert.equal(seasonState(group({ firstBloom: null }), '2027-04-13'), 'no-bloom-date');
+  assert.equal(seasonState(group({ firstBloom: '2027-04-20' }), '2027-04-13'), 'not-started');
+  assert.equal(seasonState(group(), '2027-04-13'), 'ok');
+  assert.equal(seasonState(group(), '2027-04-01'), 'ok');
+});
+
+test('seasonState: last year\'s first bloom is last-year, petal fall or not', () => {
+  assert.equal(seasonState(group({ firstBloom: '2026-04-01' }), '2027-01-05'), 'last-year');
+  assert.equal(seasonState(group({ firstBloom: '2026-04-01', petalFall: '2026-04-25' }), '2027-03-01'), 'last-year');
+});
+
+test('seasonState: blank petal fall more than 60 days after first bloom is stale', () => {
+  assert.equal(seasonState(group(), '2027-05-31'), 'ok'); // 60 days
+  assert.equal(seasonState(group(), '2027-06-01'), 'stale'); // 61 days
+  assert.equal(seasonState(group({ petalFall: '2027-04-25' }), '2027-11-01'), 'ok');
+});
+
+test('earlierDays: past bloom days, newest first, without before or after days', () => {
+  const w = [wx('2027-03-31', 75, 50), ...warm4(), wx('2027-04-05', 75, 50), wx('2027-04-06', 75, 50)];
+  const s = buildSeason({ weather: w, group: group({ petalFall: '2027-04-04' }), overrides: {}, today: '2027-04-06' });
+  assert.deepEqual(earlierDays(s.days, '2027-04-06', '2027-04-01').map((d) => d.date), ['2027-04-03', '2027-04-02', '2027-04-01']);
+  const t = buildSeason({ weather: w, group: group(), overrides: {}, today: '2027-04-03' });
+  assert.deepEqual(earlierDays(t.days, '2027-04-03', '2027-04-01').map((d) => d.date), ['2027-04-02', '2027-04-01']);
+  assert.deepEqual(earlierDays(t.days, '2027-04-01', '2027-04-01'), []);
 });

@@ -89,6 +89,28 @@ def width(page):
     return page.evaluate("document.documentElement.scrollWidth")
 
 
+# Every visible element whose right edge is past the viewport (Leaflet's tiles are clipped by the map, so skipped).
+OVERFLOW = """() => { const W = document.documentElement.clientWidth; const bad = [];
+  for (const e of document.querySelectorAll('body *')) {
+    if (e.closest('.leaflet-container') && !e.classList.contains('leaflet-container')) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width && r.right > W + 1) bad.push(e.tagName + '.' + e.className + ' right=' + Math.round(r.right));
+  }
+  return bad.slice(0, 6); }"""
+
+
+def null_tail(route):
+    """Like fake_weather, but the last two days have no temperatures (the forecast ran out)."""
+    class Spy:
+        def fulfill(self, body, **kw):
+            d = json.loads(body)
+            for k in ("temperature_2m_max", "temperature_2m_min"):
+                d["daily"][k][-2:] = [None, None]
+            route.fulfill(body=json.dumps(d), **kw)
+        request = route.request
+    fake_weather(Spy())
+
+
 def main():
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a, **k):
@@ -122,6 +144,24 @@ def main():
                     if h < 48:
                         small.append((el.evaluate("e => e.outerHTML.slice(0, 60)"), h))
         check("2 tab bar and card controls are at least 48 tall", not small, small)
+
+        check("8 heading says Next days (forecast)", page.inner_text("#v-today h2:not(.sr)") == "Next days (forecast)", page.inner_text("#v-today h2:not(.sr)"))
+        summ = page.locator("#earlier summary")
+        check("8 Earlier this bloom is collapsed and counts 12 days", summ.inner_text() == "Earlier this bloom (12 days)" and page.locator("#earlier[open]").count() == 0, summ.inner_text())
+        check("8 Earlier summary is at least 48 tall", summ.bounding_box()["height"] >= 48, summ.bounding_box())
+        summ.click()
+        erows = page.locator("#earlierRows .row")
+        check("8 earlier rows are newest first", erows.count() == 12 and erows.first.get_attribute("data-date") == "2027-04-12", [erows.count(), erows.first.get_attribute("data-date")])
+        looks = page.locator("#watch .look li").all_inner_texts()
+        check("9 watch box: 1 to 3 'Look for' lines", 1 <= len(looks) <= 3 and all(t.startswith("Look for blossom blight ") and "infection)" in t for t in looks), looks)
+        inf_row = page.locator("#earlierRows .row", has=page.locator(".w", has_text="Infection")).first
+        inf_date = inf_row.get_attribute("data-date")
+        inf_row.click()
+        page.wait_for_selector("#dayCard .card")
+        check("9 Day view of an infection day shows when to look", page.is_visible("#dayLook") and page.inner_text("#dayLook").startswith("Look for blossom blight "), [inf_date, page.inner_text("#dayLook")])
+        check("8 a past day opens with the fix form", page.evaluate("location.hash") == f"#day/{inf_date}" and page.is_visible("#fixForm"), page.evaluate("location.hash"))
+        page.goto(base + "#today")
+        page.wait_for_selector("#todayGrid:not([hidden])")
 
         rows = page.locator("#nextRows .row")
         k = next((i for i in range(rows.count()) if "Infection if there's dew or drizzle" in rows.nth(i).inner_text()), None)
@@ -179,6 +219,12 @@ def main():
         page.fill("#gp-0", "2027-04-01")
         err = page.inner_text("#ge-0")
         check("4 petal fall before first bloom shows an error", err == "Petal fall is before first bloom", err)
+        page.fill("#gp-0", "2027-04-20")
+        page.fill("#gb-0", "2027-04-25")
+        g0 = page.evaluate("JSON.parse(localStorage.getItem('fbf.settings')).groups[0]")
+        note = page.inner_text("#groups .plant [data-note]")
+        check("4 a later first bloom clears petal fall with a note",
+              g0["firstBloom"] == "2027-04-25" and g0["petalFall"] is None and page.input_value("#gp-0") == "" and note == "Petal fall cleared for the new season.", [g0, note])
         check("4 no console or page errors (setup)", not errs, errs)
         ctx.close()
 
@@ -204,14 +250,53 @@ def main():
         page = seeded(ctx)
         page.goto(base)
         page.wait_for_selector("#todayGrid:not([hidden])")
+        page.click("#earlier summary")
         ws = [width(page)]
-        for h in ("#about", "#season", "#setup"):
+        over = {"#today": page.evaluate(OVERFLOW)}
+        wd = page.locator("#nextRows .row .w").first.bounding_box()["width"]
+        check("6 200% zoom: Today row rating word at least 60 wide", wd >= 60, wd)
+        for h in ("#day/2027-04-14", "#about", "#season", "#setup"):
             page.goto(base + h)
             page.reload()
             page.wait_for_timeout(300)
+            if h == "#season":
+                page.click("#rpForm button[type=submit]")
+                page.wait_for_selector("#rpOut .row")
+                wd = page.locator("#rpOut .row .w").first.bounding_box()["width"]
+                check("6 200% zoom: Past years row rating word at least 60 wide", wd >= 60, wd)
+            if h == "#setup":
+                page.wait_for_selector(".leaflet-container")
             ws.append(width(page))
-        check("6 200% zoom: no horizontal scroll on four pages", all(w <= 195 for w in ws), ws)
+            over[h] = page.evaluate(OVERFLOW)
+        check("6 200% zoom: no horizontal scroll on five pages", all(w <= 195 for w in ws), ws)
+        check("6 200% zoom: no element past the right edge on any page", not any(over.values()), {k: v for k, v in over.items() if v})
         ctx.close()
+
+        # 10: forecast runs out: the unrated days say No rating, not No blossoms
+        ctx = new_ctx(browser, weather=null_tail)
+        page = seeded(ctx)
+        page.goto(base)
+        page.wait_for_selector("#todayGrid:not([hidden])")
+        words = page.locator("#nextRows .row .w").all_inner_texts()
+        check("10 days without weather say No rating", words[-2:] == ["No rating", "No rating"] and "No blossoms" not in words, words)
+        ctx.close()
+
+        # 11: last year's dates, and a season left open over two months: a message, a Setup button, no weather fetch
+        for name, group, text in (
+            ("last year", {"firstBloom": "2026-04-01", "petalFall": "2026-04-25"}, "These are last year's bloom dates. Set this year's first bloom when the first flower opens."),
+            ("stale", {"firstBloom": "2027-02-01", "petalFall": None}, "Bloom started over two months ago. Set the petal fall date, or this year's first bloom, in Setup."),
+        ):
+            fetched = []
+            ctx = new_ctx(browser, weather=lambda r, f=fetched: (f.append(r.request.url), fake_weather(r)))
+            seed = json.loads(json.dumps(SEED))
+            seed["groups"][0].update(group)
+            page = seeded(ctx, seed)
+            page.goto(base)
+            page.wait_for_selector("#todayStatus a.btn[href='#setup']")
+            page.wait_for_timeout(300)
+            msg = page.inner_text("#todayStatus .msg")
+            check(f"11 {name}: message and Setup button, no weather fetch", msg == text and not fetched and page.is_hidden("#todayGrid"), [msg, fetched])
+            ctx.close()
         browser.close()
 
     srv.shutdown()

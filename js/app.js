@@ -1,15 +1,15 @@
 // The page: hash router, Today and Day views. Setup lives in ui/setup.js, Past years in ui/season-view.js.
 import { loadSettings, saveSettings, parseOverride } from './store.js';
 import { fetchWeather, weatherUrl, WeatherError } from './weather.js';
-import { buildSeason, weatherRange } from './season.js';
+import { buildSeason, weatherRange, seasonState, earlierDays } from './season.js';
 import { todayIn, formatDay, validTimeZone } from './dates.js';
-import { esc, card, row, legend, watch, whereLine } from './ui/render.js';
+import { esc, card, row, legend, watch, whereLine, symptomLine } from './ui/render.js';
 import { showSetup } from './ui/setup.js';
 import { showSeason } from './ui/season-view.js';
 
 const DEFAULT_TZ = 'America/Los_Angeles';
 const MEMO_MS = 30 * 60 * 1000;
-const SAVE_FAIL = "Couldn't save on this phone; changes last until you close the page.";
+const SAVE_FAIL = "Couldn't save on this device; changes last until you close the page.";
 const $ = (id) => document.getElementById(id);
 const FIELDS = { max: 'mx', min: 'mn', rain: 'rn' }; // override field -> input id
 
@@ -69,7 +69,7 @@ async function probeWeather() {
   const loc = state.settings.location;
   const g = currentGroup();
   const today = getToday();
-  const r = g.firstBloom && g.firstBloom <= today ? weatherRange(g, today) : null;
+  const r = seasonState(g, today) === 'ok' ? weatherRange(g, today) : null;
   const range = r && r.start <= r.end ? r : { start: today, end: today };
   return getWeather({ lat: loc.lat, lon: loc.lon, ...range, today });
 }
@@ -80,16 +80,18 @@ async function loadSeason() {
   const g = currentGroup();
   if (!loc) return { kind: 'no-location', g };
   let today = getToday();
-  if (!g.firstBloom) return { kind: 'no-bloom-date', g };
-  if (g.firstBloom > today) return { kind: 'not-started', g };
+  // No bloom date, not started, last year's dates, or a season left open too long: no fetch.
+  const st = seasonState(g, today);
+  if (st !== 'ok') return { kind: st, g };
   try {
-    // firstBloom <= today here, so the range is non-null and start <= end.
+    // State 'ok' means firstBloom <= today, so the range is non-null and start <= end.
     const params = () => ({ lat: loc.lat, lon: loc.lon, ...weatherRange(g, today), today });
     let w = await getWeather(params());
     const t2 = getToday(); // the fetch may have taught us the real time zone
     if (t2 !== today) {
       today = t2;
-      if (g.firstBloom > today) return { kind: 'not-started', g };
+      const st2 = seasonState(g, today);
+      if (st2 !== 'ok') return { kind: st2, g };
       w = await getWeather(params());
     }
     const season = buildSeason({ weather: w.days, group: g, overrides: state.settings.overrides, today });
@@ -141,9 +143,13 @@ const setupButton = '<a class="btn main" href="#setup">Go to Setup</a>';
 function statusHtml(r) {
   switch (r.kind) {
     case 'no-location':
-      return `<p class="msg">Set where your trees are and when they bloom. Everything stays on this phone.</p>${setupButton}`;
+      return `<p class="msg">Set where your trees are and when they bloom. Everything stays on this device.</p>${setupButton}`;
     case 'no-bloom-date':
       return `<p class="msg">Set the first bloom date when the first flower opens.</p>${setupButton}`;
+    case 'last-year':
+      return `<p class="msg">These are last year's bloom dates. Set this year's first bloom when the first flower opens.</p>${setupButton}`;
+    case 'stale':
+      return `<p class="msg">Bloom started over two months ago. Set the petal fall date, or this year's first bloom, in Setup.</p>${setupButton}`;
     case 'not-started':
       return `<p class="msg">Bloom hasn't started. Ratings begin on ${esc(formatDay(r.g.firstBloom))}.</p>`;
     case 'error':
@@ -176,6 +182,10 @@ async function renderToday(my) {
   $('nextRows').innerHTML = next.length && next.some((d) => d.stage !== 'after')
     ? next.map((d, i) => row(d, i + 1)).join('')
     : '<li class="note" style="padding-top:10px">No blossoms, so no daily risk until next spring.</li>';
+  const earlier = earlierDays(season.days, today, r.g.firstBloom);
+  $('earlier').hidden = earlier.length === 0;
+  $('earlierSum').textContent = `Earlier this bloom (${earlier.length} day${earlier.length === 1 ? '' : 's'})`;
+  $('earlierRows').innerHTML = earlier.map((d, i) => row(d, i)).join('');
   $('watch').innerHTML = watch(season.infections, today, season.lastDataDate);
   $('todayGrid').hidden = false;
   staleLine(w);
@@ -186,6 +196,7 @@ let flash = '';
 async function renderDay(my, date) {
   $('dayCard').innerHTML = '<p class="msg">Getting the weather…</p>';
   $('dayReasons').innerHTML = '';
+  $('dayLook').hidden = true;
   const r = await loadSeason();
   if (my !== token) return;
   const day = r.kind === 'ok' && r.season.days.find((d) => d.date === date);
@@ -198,6 +209,9 @@ async function renderDay(my, date) {
     }).join('')
     : '';
   $('dayReasons').hidden = !day.reasons;
+  const inf = r.season.infections.find((x) => x.date === date);
+  $('dayLook').textContent = inf ? symptomLine(inf, r.season.lastDataDate ?? r.today) : '';
+  $('dayLook').hidden = !inf;
 
   const service = r.w.days.find((d) => d.date === date) ?? {};
   const form = $('fixForm');
@@ -286,10 +300,12 @@ function init() {
     save();
     render();
   });
-  $('nextRows').addEventListener('click', (e) => {
+  const openDay = (e) => {
     const b = e.target.closest('.row[data-date]');
     if (b) location.hash = `day/${b.dataset.date}`;
-  });
+  };
+  $('nextRows').addEventListener('click', openDay);
+  $('earlierRows').addEventListener('click', openDay);
   $('todayStatus').addEventListener('click', (e) => {
     if (e.target.closest('#retry')) render();
   });

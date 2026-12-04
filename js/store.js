@@ -109,3 +109,12 @@ export function validateGroup(g) {
   }
   return null;
 }
+
+// A first bloom later than the stored petal fall means a new season: clear petal fall instead of refusing.
+// Any other edit is returned unchanged, so validateGroup still refuses a petal fall before first bloom.
+export function newSeasonEdit(group, field) {
+  if (field === 'firstBloom' && group.firstBloom && group.petalFall && group.petalFall < group.firstBloom) {
+    return { group: { ...group, petalFall: null }, cleared: true };
+  }
+  return { group, cleared: false };
+}

@@ -27,8 +27,12 @@
     <div class="grid" id="todayGrid" hidden>
       <div id="todayCard"></div>
       <div>
-        <h2 style="margin-top:0">Next days</h2>
+        <h2 style="margin-top:0">Next days (forecast)</h2>
         <ul class="rows" id="nextRows"></ul>
+        <details class="earlier" id="earlier" hidden>
+          <summary id="earlierSum">Earlier this bloom</summary>
+          <ul class="rows" id="earlierRows"></ul>
+        </details>
         <div class="watch" id="watch"></div>
       </div>
     </div>
@@ -51,7 +55,7 @@
   </section>
 
   <section class="view" id="v-setup">
-    <p class="msg" id="welcome" hidden><b>Set where your trees are and when they bloom. Everything stays on this phone.</b></p>
+    <p class="msg" id="welcome" hidden><b>Set where your trees are and when they bloom. Everything stays on this device.</b></p>
     <h2 style="margin-top:4px">Where are your trees?</h2>
     <div class="map" id="map" role="region" aria-label="Map with your pin"></div>
     <p class="note" style="margin-top:8px">Tap the map to move the pin. Weather comes for this exact spot, adjusted for its height.</p>
@@ -75,6 +79,7 @@
   <section class="view" id="v-day">
     <div class="back"><a class="btn" href="#today">‹ Back</a></div>
     <div id="dayCard"></div>
+    <p class="msg look" id="dayLook" hidden></p>
     <ul class="help" id="dayReasons" style="margin-top:12px"></ul>
     <h2>Fix this day's weather</h2>
     <p class="note">Use your own thermometer or rain gauge if you have them. The forecast updates at once.</p>
@@ -102,9 +107,10 @@
     </ul>
     <p>All four together means infection is likely. Blossom blight shows up 1 to 4 weeks later; the page gives the date to look.</p>
     <h2>A guide, not a guarantee</h2>
-    <p>This follows a fire blight model from the eastern US, published by Turechek and Biggs (2015). UC IPM says such models "have not yet been adequately validated under California conditions", so each day also shows UC's own North Coast rule. UC also suggests a first bloom spray when the mean temperature reaches 62°F in March, 60°F in April or 58°F in May. For what to do, see <a href="https://ipm.ucanr.edu/home-and-landscape/fire-blight/">UC IPM's fire blight page</a> and follow product labels.</p>
+    <p>This follows a fire blight model from the eastern US, published by Turechek and Biggs (2015). UC IPM says such models <a href="https://ipm.ucanr.edu/agriculture/pear/fire-blight/">"have not yet been adequately validated under California conditions"</a>, so each day also shows UC's own North Coast rule. UC also suggests a first bloom spray when the mean temperature reaches 62°F in March, 60°F in April or 58°F in May. For what to do, see <a href="https://ipm.ucanr.edu/home-and-landscape/fire-blight/">UC IPM's fire blight page</a> and follow product labels.</p>
     <p class="cite"><cite>Turechek, W. W., and Biggs, A. R. 2015. Maryblyt v. 7.1 for Windows: An improved fire blight forecasting program for apples and pears. Plant Health Progress 16:16-22. <a href="https://doi.org/10.1094/PHP-RS-14-0046">doi:10.1094/PHP-RS-14-0046</a>.</cite></p>
-    <p>Your location goes from this phone straight to Open-Meteo; nothing goes to us. Everything you enter stays on this device.</p>
+    <p>Not affiliated with or endorsed by UC, CRFG or the authors of the published method.</p>
+    <p>Your location goes from this device straight to Open-Meteo; nothing goes to us. Map pictures come from OpenStreetMap. Everything you enter stays on this device.</p>
   </section>
 </main>
 

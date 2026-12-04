@@ -2,7 +2,7 @@
 import { predict } from './engine/model.js';
 import { ucDegreeHours, ucLine } from './engine/uc-rule.js';
 import { roundHalfEven1 } from './engine/heat.js';
-import { addDays, formatShort } from './dates.js';
+import { addDays, daysBetween, formatShort } from './dates.js';
 
 const RISK = ['low', 'mod', 'high', 'inf'];
 // Short labels for the four checks, met and not met (shown on the day card).
@@ -21,6 +21,27 @@ const inches = (x) => x.toFixed(2);
 export function weatherRange(group, today, forecastDays = 7) {
   if (!group.firstBloom) return null;
   return { start: addDays(group.firstBloom, -1), end: addDays(today, forecastDays - 1) };
+}
+
+const STALE_DAYS = 60;
+
+/**
+ * Whether Today can rate this group's season, before any weather is fetched:
+ * 'no-bloom-date', 'not-started', 'last-year' (first bloom is in an earlier year than today),
+ * 'stale' (petal fall blank and first bloom more than 60 days ago) or 'ok'. Only 'ok' fetches weather.
+ */
+export function seasonState(group, today) {
+  const first = group?.firstBloom;
+  if (!first) return 'no-bloom-date';
+  if (first.slice(0, 4) < today.slice(0, 4)) return 'last-year';
+  if (first > today) return 'not-started';
+  if (!group.petalFall && daysBetween(first, today) > STALE_DAYS) return 'stale';
+  return 'ok';
+}
+
+// Past days of this bloom (first bloom up to yesterday, not after petal fall), newest first.
+export function earlierDays(days, today, firstBloom) {
+  return days.filter((d) => d.date >= firstBloom && d.date < today && d.stage !== 'after' && d.stage !== 'before').reverse();
 }
 
 function merge(w, o = {}) {
@@ -44,7 +65,7 @@ function reasonsFor(m, w, prevRain, isForecast) {
   const eip = m.eip;
   const reasons = ['Blossoms open'];
   if (flags.h) reasons.push(`Warm enough for bacteria to build up (${eip}% of the level that allows infection)`);
-  else if (m.kill) reasons.push(`Hard freeze (${fmtF(w.min)}°F) killed open blossoms; the count starts again tomorrow`);
+  else if (m.kill) reasons.push(`Hard freeze (${fmtF(w.min)}°F) set the bacteria count back to zero; it starts again tomorrow`);
   else if (m.freeze) reasons.push(`Freezing night (${fmtF(w.min)}°F) knocked the bacteria back to zero`);
   else if (m.cool) reasons.push(`Cool day (high ${fmtF(w.max)}°F) knocked the bacteria back: ${eip}% of the level that allows infection`);
   else reasons.push(`Not warm enough yet for bacteria to build up: ${eip}% of the level that allows infection`);
@@ -96,8 +117,9 @@ export function buildSeason({ weather, group, overrides = {}, today }) {
       weather: { max: w.max, min: w.min, rain: w.rain, dew: w.dew, own: w.own },
       eip: null, uc: null,
     };
-    if (stage === 'nodata') { view.cond = 'No weather yet'; return view; }
-    if (stage === 'before') { view.cond = "Bloom hasn't started"; return view; }
+    // No weather, or before bloom: no rating at all ('na'). 'none' is kept for "bloom is over".
+    if (stage === 'nodata') { view.risk = 'na'; view.cond = 'No weather yet'; return view; }
+    if (stage === 'before') { view.risk = 'na'; view.cond = "Bloom hasn't started"; return view; }
     if (stage === 'after') { view.cond = `Bloom ended ${formatShort(group.petalFall)}`; return view; }
     const m = model.days[i];
     if (m.risk === null) return view;

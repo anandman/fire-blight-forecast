@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSettings, saveSettings, parseOverride, validateGroup } from '../js/store.js';
+import { loadSettings, saveSettings, parseOverride, validateGroup, newSeasonEdit } from '../js/store.js';
 
 const memory = (initial = {}) => {
   const data = new Map(Object.entries(initial));
@@ -283,4 +283,20 @@ test('loadSettings drops an unknown time zone but keeps the location', () => {
   const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
   saveSettings({ version: 1, location: { lat: 38.4, lon: -122.8, label: 'x', timezone: 'Mars/Olympus' }, groups: [], overrides: {} }, st);
   assert.deepEqual(loadSettings(st).location, { lat: 38.4, lon: -122.8, label: 'x' });
+});
+
+test('newSeasonEdit clears petal fall when a new first bloom is later', () => {
+  const g = { id: 'g', name: 'Apples', crop: 'apple', firstBloom: '2027-04-02', petalFall: '2026-04-25' };
+  assert.deepEqual(newSeasonEdit(g, 'firstBloom'), { group: { ...g, petalFall: null }, cleared: true });
+  assert.equal(validateGroup(newSeasonEdit(g, 'firstBloom').group), null);
+});
+
+test('newSeasonEdit leaves other edits alone, so validateGroup still refuses a petal fall before first bloom', () => {
+  const g = { id: 'g', name: 'Apples', crop: 'apple', firstBloom: '2027-04-02', petalFall: '2027-03-25' };
+  assert.deepEqual(newSeasonEdit(g, 'petalFall'), { group: g, cleared: false });
+  assert.equal(validateGroup(newSeasonEdit(g, 'petalFall').group), 'Petal fall is before first bloom');
+  const ok = { ...g, petalFall: '2027-04-20' };
+  assert.deepEqual(newSeasonEdit(ok, 'firstBloom'), { group: ok, cleared: false });
+  const blank = { ...g, petalFall: null };
+  assert.deepEqual(newSeasonEdit(blank, 'firstBloom'), { group: blank, cleared: false });
 });

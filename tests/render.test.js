@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { esc, card, row, chip, legend, watch, whereLine, RISK } from '../js/ui/render.js';
+import { esc, card, row, chip, legend, watch, whereLine, symptomLine, RISK } from '../js/ui/render.js';
 
 const dayView = (over = {}) => ({
   date: '2027-04-13', isToday: true, isForecast: false, stage: 'bloom',
@@ -25,7 +25,7 @@ test('esc escapes HTML special characters', () => {
 });
 
 test('RISK has a word, colour var, on-colour and shape for every level', () => {
-  for (const k of ['none', 'low', 'mod', 'high', 'inf']) {
+  for (const k of ['none', 'na', 'low', 'mod', 'high', 'inf']) {
     assert.ok(RISK[k].w && RISK[k].c.startsWith('--') && RISK[k].on && RISK[k].i.includes('<'), k);
   }
 });
@@ -73,10 +73,28 @@ test('row has the risk word, data-date and a why line', () => {
   assert.match(html, /class="why">No rain</);
 });
 
-test('row of a nodata day shows No weather yet', () => {
-  const html = row(dayView({ stage: 'nodata', risk: 'none', checks: null, reasons: null, cond: 'No weather yet' }), 0);
+test('row of a nodata day says No rating, not No blossoms', () => {
+  const html = row(dayView({ stage: 'nodata', risk: 'na', checks: null, reasons: null, cond: 'No weather yet' }), 0);
   assert.match(html, /No weather yet/);
-  assert.match(html, /No blossoms/);
+  assert.match(html, /class="w">No rating</);
+  assert.doesNotMatch(html, /No blossoms/);
+});
+
+test('card of a nodata day says No rating with the dashed shape', () => {
+  const html = card(dayView({ stage: 'nodata', risk: 'na', checks: null, reasons: null, cond: 'No weather yet', uc: null }));
+  assert.match(html, /<span>No rating<\/span>/);
+  assert.doesNotMatch(html, /No blossoms|No rating risk/);
+  assert.match(html, /stroke-dasharray/);
+});
+
+test('card and row of a before day say No rating', () => {
+  const d = dayView({ stage: 'before', risk: 'na', checks: null, reasons: null, cond: "Bloom hasn't started", uc: null });
+  assert.match(card(d), /No rating/);
+  assert.match(row(d, 0), /class="w">No rating</);
+});
+
+test('after petal fall still says No blossoms', () => {
+  assert.match(row(noneDay(), 0), /class="w">No blossoms</);
 });
 
 test('chip and legend carry shapes and words', () => {
@@ -93,19 +111,58 @@ test('whereLine escapes the place and group name', () => {
   assert.equal(whereLine(null, { name: 'Apples' }), 'Set your spot in Setup');
 });
 
-test('watch with a symptoms date says around, with forecast caveat', () => {
-  const html = watch([
-    { date: '2027-04-03', isForecast: false, symptomsDate: '2027-04-24' },
-    { date: '2027-04-14', isForecast: true, symptomsDate: '2027-04-27' },
-  ], '2027-04-13', '2027-04-19');
-  assert.equal(html, '<b>Look for blossom blight around Apr 27</b><br>From the Apr 14 infection (if the forecast holds). Wilting, browning blossom clusters.');
+const inf = (date, symptomsDate, isForecast = false) => ({ date, isForecast, symptomsDate });
+const lines = (html) => [...html.matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1]);
+
+test('watch lists every infection still ahead, soonest first, with the forecast caveat', () => {
+  const html = watch([inf('2027-04-03', '2027-04-24'), inf('2027-04-14', '2027-04-27', true)], '2027-04-13', '2027-04-19');
+  assert.deepEqual(lines(html), [
+    'Look for blossom blight around Apr 24 (from the Apr 3 infection)',
+    'Look for blossom blight around Apr 27 (from the Apr 14 infection) (if the forecast holds)',
+  ]);
+  assert.match(html, /Wilting, browning blossom clusters/);
+  assert.doesNotMatch(html, /more\./);
 });
 
-test('watch with a null symptoms date says after the last data date', () => {
-  const html = watch([{ date: '2027-04-09', isForecast: false, symptomsDate: null }], '2027-04-13', '2027-04-19');
-  assert.equal(html, '<b>Look for blossom blight after Apr 19</b><br>From the Apr 9 infection; check back for a date.');
+test('watch: an unknown date reads after the last data date and sorts last', () => {
+  const html = watch([inf('2027-04-09', null), inf('2027-04-02', '2027-04-20')], '2027-04-13', '2027-04-19');
+  assert.deepEqual(lines(html), [
+    'Look for blossom blight around Apr 20 (from the Apr 2 infection)',
+    'Look for blossom blight after Apr 19 (from the Apr 9 infection)',
+  ]);
+});
+
+test('watch falls back to today when the last data date is unknown', () => {
+  assert.deepEqual(lines(watch([inf('2027-04-09', null)], '2027-04-13', null)), ['Look for blossom blight after Apr 13 (from the Apr 9 infection)']);
+});
+
+test('watch keeps a symptom date up to 7 days past and drops older ones', () => {
+  const html = watch([inf('2027-03-20', '2027-04-05'), inf('2027-03-22', '2027-04-06'), inf('2027-03-25', '2027-04-13')], '2027-04-13', '2027-04-19');
+  assert.deepEqual(lines(html), [
+    'Look for blossom blight around Apr 6 (from the Mar 22 infection)',
+    'Look for blossom blight around Apr 13 (from the Mar 25 infection)',
+  ]);
+  assert.equal(watch([inf('2027-03-20', '2027-04-05')], '2027-04-13', '2027-04-19'), '');
+});
+
+test('watch shows at most three lines, then "and N more"', () => {
+  const many = ['10', '11', '12', '13', '14'].map((d) => inf(`2027-04-${d}`, `2027-05-${d}`));
+  const html = watch(many.reverse(), '2027-04-13', '2027-05-20');
+  assert.deepEqual(lines(html), [
+    'Look for blossom blight around May 10 (from the Apr 10 infection)',
+    'Look for blossom blight around May 11 (from the Apr 11 infection)',
+    'Look for blossom blight around May 12 (from the Apr 12 infection)',
+  ]);
+  assert.match(html, /And 2 more\./);
 });
 
 test('watch with no infections is empty', () => {
   assert.equal(watch([], '2027-04-13', '2027-04-19'), '');
+  assert.equal(watch(null, '2027-04-13', '2027-04-19'), '');
+});
+
+test('symptomLine for the Day view of an infection day', () => {
+  assert.equal(symptomLine(inf('2027-04-03', '2027-04-24'), '2027-04-19'), 'Look for blossom blight around Apr 24');
+  assert.equal(symptomLine(inf('2027-04-14', '2027-04-27', true), '2027-04-19'), 'Look for blossom blight around Apr 27 (if the forecast holds)');
+  assert.equal(symptomLine(inf('2027-04-14', null, true), '2027-04-19'), 'Look for blossom blight after Apr 19 (if the forecast holds)');
 });

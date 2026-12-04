@@ -1,13 +1,17 @@
 // Pure HTML-string builders for the page. Every piece of interpolated text goes through esc().
-import { formatDay, formatShort } from '../dates.js';
+import { addDays, formatDay, formatShort } from '../dates.js';
 import { MET, NOT_MET } from '../season.js';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
+const DASHED = '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="3 4"/>';
+
 // Each rating: word, colour variable, text colour on that fill, and a shape (never colour alone).
+// none = bloom is over; na = no rating (no weather yet, or bloom not started).
 export const RISK = {
-  none: { w: 'No blossoms', c: '--none', on: '#161412', i: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="3 4"/>' },
+  none: { w: 'No blossoms', c: '--none', on: '#161412', i: DASHED },
+  na: { w: 'No rating', c: '--none', on: '#161412', i: DASHED },
   low: { w: 'Low', c: '--low', on: '#161412', i: '<circle cx="12" cy="12" r="9" fill="currentColor"/>' },
   mod: { w: 'Moderate', c: '--mod', on: '#161412', i: '<path d="M12 3 22 20H2Z" fill="currentColor"/>' },
   high: { w: 'High', c: '--high', on: '#ffffff', i: '<path d="M12 2 22 12 12 22 2 12Z" fill="currentColor"/>' },
@@ -16,7 +20,7 @@ export const RISK = {
 
 const ico = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${RISK[k].i}</svg>`;
 const fill = (k) => `--r:var(${RISK[k].c});--on:${RISK[k].on}`;
-const rateWord = (k) => (k === 'none' || k === 'low' ? RISK[k].w : `${RISK[k].w} risk`);
+const rateWord = (k) => (['none', 'na', 'low'].includes(k) ? RISK[k].w : `${RISK[k].w} risk`);
 
 function dayLabel(day) {
   if (day.isToday) return `Today, ${formatDay(day.date)}`;
@@ -67,13 +71,33 @@ export function whereLine(location, group) {
   return `${esc(location.label)} · your ${esc(String(group?.name ?? '').toLowerCase())}`;
 }
 
-// What to look for, from the latest infection. lastDataDate falls back to today when unknown.
+const LOOK_LINES = 3;
+const LOOK_KEEP_DAYS = 7; // a symptom date stays listed this many days after it passes
+const forecastNote = (inf) => (inf.isForecast ? ' (if the forecast holds)' : '');
+const lookFor = (inf, lastDataDate) => (inf.symptomsDate
+  ? `Look for blossom blight around ${formatShort(inf.symptomsDate)}`
+  : `Look for blossom blight after ${formatShort(lastDataDate)}`);
+
+// The Day view's line under an infection day's card. Plain text: the caller escapes it.
+export function symptomLine(inf, lastDataDate) {
+  return `${lookFor(inf, lastDataDate)}${forecastNote(inf)}`;
+}
+
+// What to look for and when: one line per infection whose symptom date is ahead, at most 7 days past,
+// or not known yet; soonest first, at most three lines. lastDataDate falls back to today when unknown.
 export function watch(infections, today, lastDataDate) {
-  if (!infections || infections.length === 0) return '';
-  const inf = infections[infections.length - 1];
-  const from = `From the ${esc(formatShort(inf.date))} infection${inf.isForecast ? ' (if the forecast holds)' : ''}`;
-  if (inf.symptomsDate) {
-    return `<b>Look for blossom blight around ${esc(formatShort(inf.symptomsDate))}</b><br>${from}. Wilting, browning blossom clusters.`;
-  }
-  return `<b>Look for blossom blight after ${esc(formatShort(lastDataDate ?? today))}</b><br>${from}; check back for a date.`;
+  const after = lastDataDate ?? today;
+  const cutoff = addDays(today, -LOOK_KEEP_DAYS);
+  const last = '9999-12-31'; // unknown dates are after the last weather day, so they sort last
+  const list = (infections ?? [])
+    .filter((inf) => !inf.symptomsDate || inf.symptomsDate >= cutoff)
+    .sort((a, b) => (a.symptomsDate ?? last).localeCompare(b.symptomsDate ?? last) || a.date.localeCompare(b.date));
+  if (list.length === 0) return '';
+  const more = list.length - LOOK_LINES;
+  return '<ul class="look">'
+    + list.slice(0, LOOK_LINES).map((inf) =>
+      `<li>${esc(`${lookFor(inf, after)} (from the ${formatShort(inf.date)} infection)${forecastNote(inf)}`)}</li>`).join('')
+    + '</ul>'
+    + (more > 0 ? `<p class="more">${esc(`And ${more} more.`)}</p>` : '')
+    + '<p class="tip">Wilting, browning blossom clusters.</p>';
 }

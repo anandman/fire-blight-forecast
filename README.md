@@ -20,7 +20,7 @@ That method comes from the eastern US. UC IPM says such models "have not yet bee
 
 - Weather and place search: [Open-Meteo.com](https://open-meteo.com/).
 - Map tiles: (c) [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
-- Your location goes from your phone straight to Open-Meteo. Nothing goes to us. Everything you enter stays on your device.
+- Your location goes from your device straight to Open-Meteo. Nothing goes to us. Map pictures come from OpenStreetMap. Everything you enter stays on your device.
 
 ## Run locally
 

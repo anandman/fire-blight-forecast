@@ -1,6 +1,6 @@
 // Setup view: where the trees are (Leaflet map, location, town search) and the bloom groups.
 import { searchPlaces } from '../weather.js';
-import { validateGroup } from '../store.js';
+import { validateGroup, newSeasonEdit } from '../store.js';
 import { validTimeZone } from '../dates.js';
 import { esc } from './render.js';
 
@@ -164,6 +164,7 @@ function groupHtml(g, i, many) {
     <div><label for="gp-${i}">Petal fall</label><input id="gp-${i}" type="date" data-f="petalFall" value="${esc(g.petalFall ?? '')}" aria-describedby="gph-${i} ge-${i}"><span class="src" id="gph-${i}">When the last tree drops its petals. Leave blank while still blooming</span></div>
   </div>
   <span class="err" id="ge-${i}" role="alert"></span>
+  <p class="note" data-note role="status"></p>
   ${many ? '<div class="pick" style="margin-top:12px"><button class="btn" type="button" data-remove>Remove this group</button></div>' : ''}
 </div>`;
 }
@@ -183,8 +184,17 @@ function onGroupInput(e) {
   const [box, g] = groupOf(e.target);
   if (!g || !e.target.dataset.f) return;
   const val = (f) => box.querySelector(`[data-f="${f}"]`).value;
-  const cand = { ...g, name: val('name').trim(), firstBloom: val('firstBloom') || null, petalFall: val('petalFall') || null };
+  const field = e.target.dataset.f;
+  const edit = newSeasonEdit({ ...g, name: val('name').trim(), firstBloom: val('firstBloom') || null, petalFall: val('petalFall') || null }, field);
+  const cand = edit.group;
   const msg = validateGroup(cand);
+  const note = box.querySelector('[data-note]');
+  if (edit.cleared) {
+    box.querySelector('[data-f="petalFall"]').value = '';
+    note.textContent = 'Petal fall cleared for the new season.';
+  } else if (field !== 'name') {
+    note.textContent = '';
+  }
   box.querySelector('.err').textContent = msg ?? '';
   // Mark only the field the message is about: the name, or petal fall for the date order.
   const bad = !msg ? null : cand.name === '' ? 'name' : 'petalFall';
