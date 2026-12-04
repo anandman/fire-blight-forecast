@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { replayInputs, replaySummary } from '../js/ui/season-view.js';
+import { replayInputs, replaySummary, replayYears } from '../js/ui/season-view.js';
 
 test('replayInputs moves month and day into the chosen year', () => {
   assert.deepEqual(
@@ -35,4 +35,19 @@ test('replaySummary: none, one, three, missing symptom dates', () => {
     '2026, apples: 1 infection day (Apr 9).');
   assert.equal(replaySummary([{ date: '2026-04-09', symptomsDate: null }, { date: '2026-04-12', symptomsDate: '2026-04-27' }], 2026, 'Apples'),
     '2026, apples: 2 infection days (Apr 9 and Apr 12). Blossom blight would have shown around Apr 27.');
+});
+
+test('replayYears includes the current year only from July 1', () => {
+  for (const [t, top] of [['2026-12-04', 2026], ['2027-04-15', 2026], ['2026-07-01', 2026], ['2026-06-30', 2025]]) {
+    const ys = replayYears(t);
+    assert.equal(ys[0], top);
+    assert.equal(ys[ys.length - 1], 2016);
+  }
+});
+
+test('replaySummary caps long lists at 5 dates and "and N more"', () => {
+  const inf = Array.from({ length: 8 }, (_, i) => ({ date: `2026-04-${String(i + 1).padStart(2, '0')}`, symptomsDate: `2026-04-${String(i + 11).padStart(2, '0')}` }));
+  assert.equal(replaySummary(inf, 2026, 'Apples'),
+    '2026, apples: 8 infection days (Apr 1, Apr 2, Apr 3, Apr 4, Apr 5 and 3 more). Blossom blight would have shown around Apr 11, Apr 12, Apr 13, Apr 14, Apr 15 and 3 more.');
+  assert.match(replaySummary(inf.slice(0, 6), 2026, 'Apples'), /Apr 5 and Apr 6\)/);
 });

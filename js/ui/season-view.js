@@ -18,7 +18,20 @@ export function replayInputs(group, year) {
   return { firstBloom: inYear(group.firstBloom, year), petalFall: inYear(group.petalFall, year) };
 }
 
-const joinList = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+// "A", "A and B", "A, B and C"; more than 6 items shows the first 5 and "and N more".
+function joinList(xs) {
+  if (xs.length > 6) return `${xs.slice(0, 5).join(', ')} and ${xs.length - 5} more`;
+  return xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+}
+
+// Newest year first: this year once July 1 has passed, else last year; down to 2016.
+export function replayYears(today) {
+  const y = Number(today.slice(0, 4));
+  const top = today >= `${y}-07-01` ? y : y - 1;
+  const years = [];
+  for (let k = top; k >= FIRST_YEAR; k--) years.push(k);
+  return years;
+}
 
 export function replaySummary(infections, year, groupName) {
   const n = infections.length;
@@ -52,9 +65,7 @@ function fillDates(ctx) {
 
 function fillPickers(ctx) {
   const s = ctx.state.settings;
-  const lastYear = Number(ctx.getToday().slice(0, 4)) - 1;
-  const years = [];
-  for (let y = lastYear; y >= FIRST_YEAR; y--) years.push(y);
+  const years = replayYears(ctx.getToday());
   const prevY = $('rpYear').value;
   const prevG = $('rpGroup').value;
   $('rpYear').innerHTML = years.map((y) => `<option value="${y}">${y}</option>`).join('');
