@@ -1,0 +1,30 @@
+// ISO date (YYYY-MM-DD) helpers. All arithmetic is in UTC so DST never shifts a day.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const toMs = (iso) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+const fromMs = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+export function addDays(iso, n) {
+  return fromMs(toMs(iso) + n * 86400000);
+}
+
+export function daysBetween(a, b) {
+  return Math.round((toMs(b) - toMs(a)) / 86400000);
+}
+
+export function todayIn(timeZone, now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+export function formatShort(iso) {
+  const dt = new Date(toMs(iso));
+  return `${MONTHS[dt.getUTCMonth()]} ${dt.getUTCDate()}`;
+}
+
+export function formatDay(iso) {
+  return `${WEEKDAYS[new Date(toMs(iso)).getUTCDay()]} ${formatShort(iso)}`;
+}

@@ -1,0 +1,113 @@
+// Season view model: weather + bloom group + the member's overrides -> what the page shows per day.
+import { predict } from './engine/model.js';
+import { ucDegreeHours, ucLine } from './engine/uc-rule.js';
+import { roundHalfEven } from './engine/heat.js';
+import { addDays, formatShort } from './dates.js';
+
+const RISK = ['low', 'mod', 'high', 'inf'];
+const MET = ['Blossoms open', 'Warm for bacteria', 'Rain or dew', 'Warm to infect'];
+const NOT_MET = ['No blossoms', 'Not warm for bacteria', 'No rain or dew', 'Not warm to infect'];
+
+const has = (v) => v !== null && v !== undefined && !Number.isNaN(v);
+const whole = (x) => roundHalfEven(x);
+const inches = (x) => x.toFixed(2);
+
+export function weatherRange(group, today, forecastDays = 7) {
+  return { start: addDays(group.firstBloom, -1), end: addDays(today, forecastDays - 1) };
+}
+
+function merge(w, o = {}) {
+  const pick = (k) => (has(o[k]) ? o[k] : w[k]);
+  return {
+    date: w.date,
+    max: pick('max'), min: pick('min'), rain: pick('rain'),
+    dew: o.dew === true,
+    own: { max: has(o.max), min: has(o.min), rain: has(o.rain) },
+  };
+}
+
+function stageOf(date, group) {
+  if (date < group.firstBloom) return 'before';
+  if (group.petalFall && date >= group.petalFall) return 'after';
+  return 'bloom';
+}
+
+function reasonsFor(m, w, prevRain, isForecast) {
+  const { flags } = m;
+  const eip = m.eip;
+  const reasons = ['Blossoms open'];
+  if (flags.h) reasons.push(`Warm enough for bacteria to build up (${eip}% of the level that allows infection)`);
+  else if (m.kill) reasons.push(`Hard freeze (${whole(w.min)}°F) killed open blossoms; the count starts again tomorrow`);
+  else if (m.freeze) reasons.push(`Freezing night (${whole(w.min)}°F) knocked the bacteria back to zero`);
+  else if (m.cool) reasons.push(`Cool day (high ${whole(w.max)}°F) knocked the bacteria back: ${eip}% of the level that allows infection`);
+  else reasons.push(`Not warm enough yet for bacteria to build up: ${eip}% of the level that allows infection`);
+
+  const rain = w.rain ?? 0;
+  if (flags.w) {
+    if (rain >= 0.01) reasons.push(`Rain${isForecast ? ' forecast' : ''}: ${inches(rain)} in`);
+    else if (w.dew) reasons.push('Dew or fog you ticked');
+    else reasons.push(`Yesterday's rain (${inches(prevRain)} in) still counts`);
+  } else {
+    reasons.push(isForecast
+      ? "No rain forecast; dew can't be forecast"
+      : "No rain, and dew can't be seen in weather data. Tick dew if you saw it.");
+  }
+  reasons.push(flags.t
+    ? `Warm enough to infect: average ${whole(m.avg)}°F`
+    : `Too cool to infect: average ${whole(m.avg)}°F (needs 60°F)`);
+  return reasons;
+}
+
+export function buildSeason({ weather, group, overrides = {}, today }) {
+  const eff = weather.map((w) => merge(w, overrides[w.date]));
+  let n = 0;
+  while (n < eff.length && has(eff[n].max) && has(eff[n].min)) n++;
+  const lastDataDate = n > 0 ? eff[n - 1].date : null;
+
+  if (!group.firstBloom) {
+    return { days: [], infections: [], lastDataDate, status: 'no-bloom-date' };
+  }
+  const status = group.firstBloom > today ? 'not-started' : 'ok';
+
+  const stages = eff.map((w, i) => (i >= n ? 'nodata' : stageOf(w.date, group)));
+  const wet = (w) => (w.dew ? Math.max(w.rain ?? 0, 0.01) : (w.rain ?? 0));
+  const input = eff.slice(0, n).map((w, i) => ({
+    max: w.max, min: w.min, wet: wet(w),
+    stage: stages[i] === 'bloom' ? 'bloom' : stages[i] === 'after' ? 'petal-fall' : 'none',
+  }));
+  const model = predict(input, group.crop);
+  let start = eff.findIndex((w) => w.date >= group.firstBloom);
+  if (start < 0 || start > n) start = n;
+  const dh = ucDegreeHours(input, start);
+
+  const days = eff.map((w, i) => {
+    const stage = stages[i];
+    const isForecast = w.date > today;
+    const view = {
+      date: w.date, isToday: w.date === today, isForecast, stage,
+      risk: 'none', checks: null, cond: '', reasons: null,
+      weather: { max: w.max, min: w.min, rain: w.rain, dew: w.dew, own: w.own },
+      eip: null, uc: null,
+    };
+    if (stage === 'nodata') { view.cond = 'No weather yet'; return view; }
+    if (stage === 'before') { view.cond = "Bloom hasn't started"; return view; }
+    if (stage === 'after') { view.cond = `Bloom ended ${formatShort(group.petalFall)}`; return view; }
+    const m = model.days[i];
+    if (m.risk === null) return view;
+    const f = m.flags;
+    view.risk = RISK[m.risk];
+    view.checks = [f.b, f.h, f.w, f.t];
+    view.eip = m.eip;
+    view.reasons = reasonsFor(m, w, i > 0 ? wet(eff[i - 1]) : 0, isForecast);
+    view.uc = ucLine(dh[i]);
+    if (m.risk === 2 && f.b && f.h && !f.w && f.t) view.cond = "Infection if there's dew or drizzle";
+    return view;
+  });
+
+  const infections = model.infections.map((inf) => ({
+    date: eff[inf.day].date,
+    isForecast: eff[inf.day].date > today,
+    symptomsDate: inf.symptomsDay === null ? null : eff[inf.symptomsDay].date,
+  }));
+  return { days, infections, lastDataDate, status };
+}
