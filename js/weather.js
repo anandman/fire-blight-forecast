@@ -17,7 +17,8 @@ export function weatherUrl({ lat, lon, start, end, today }) {
     '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum' +
     '&temperature_unit=fahrenheit&precipitation_unit=inch&timezone=auto';
   const back = daysBetween(start, today);
-  if (back <= 92) {
+  // The forecast API only serves a window that reaches today; any range wholly in the past needs the archive.
+  if (back <= 92 && end >= today) {
     return `https://api.open-meteo.com/v1/forecast?${common}&past_days=${back}&forecast_days=${daysBetween(today, end) + 1}`;
   }
   return `https://historical-forecast-api.open-meteo.com/v1/forecast?${common}&start_date=${start}&end_date=${end}`;

@@ -39,6 +39,14 @@ test('old start uses historical-forecast API', () => {
   assert.equal(u.searchParams.get('precipitation_unit'), 'inch');
 });
 
+test('range ending before today uses the historical API even when start is recent', () => {
+  const u = new URL(weatherUrl({ ...P, today: '2026-07-05', start: '2026-03-31', end: '2026-05-30' }));
+  assert.equal(u.host, 'historical-forecast-api.open-meteo.com');
+  assert.equal(u.searchParams.get('start_date'), '2026-03-31');
+  assert.equal(u.searchParams.get('end_date'), '2026-05-30');
+  assert.equal(u.searchParams.get('forecast_days'), null);
+});
+
 test('coordinates use 5 decimals', () => {
   const u = new URL(weatherUrl({ ...P, lat: 38.4, lon: -122.7 }));
   assert.equal(u.searchParams.get('latitude'), '38.40000');

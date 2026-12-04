@@ -48,6 +48,11 @@ const staticRow = (day, i) => row(day, i)
   .replace('</button>', '</div>')
   .replace('<span class="go" aria-hidden="true">›</span>', '');
 
+// Weather dates for a replay: a day before first bloom to 30 days after petal fall, never past the forecast reach.
+export function replayRange(first, petal, today) {
+  return { start: addDays(first, -1), end: [addDays(petal, 30), addDays(today, 15)].sort()[0] };
+}
+
 const defaultFirst = (group, year) => `${year}-${group.crop === 'pear' ? '03-20' : '04-01'}`;
 
 let run = 0;
@@ -87,22 +92,21 @@ async function go(ctx) {
     return;
   }
   const g = s.groups.find((x) => x.id === $('rpGroup').value);
-  const year = Number($('rpYear').value);
   const first = $('rpFirst').value;
   const petal = $('rpPetal').value;
   if (!g || !first || !petal) { out.innerHTML = '<p class="msg">Pick a first bloom and a petal fall date.</p>'; return; }
-  if (petal < first) { out.innerHTML = '<p class="msg">Petal fall is before first bloom</p>'; return; }
-  const start = addDays(first, -1);
-  const end = addDays(petal, 30);
+  if (petal < first) { out.innerHTML = '<p class="msg">Petal fall is before first bloom.</p>'; return; }
+  const today = todayIn(ctx.zone());
+  const { start, end } = replayRange(first, petal, today);
+  if (start > end) { out.innerHTML = "<p class=\"msg\">That bloom hasn't happened yet.</p>"; return; }
   out.innerHTML = '<p class="msg">Getting the weather…</p>';
   try {
-    const today = todayIn(ctx.zone());
     const w = await ctx.getWeather({ lat: loc.lat, lon: loc.lon, start, end, today });
     if (my !== run) return;
     const group = { ...g, firstBloom: first, petalFall: petal };
     const season = buildSeason({ weather: w.days, group, overrides: {}, today: addDays(end, 1) });
     const bloom = season.days.filter((d) => d.stage === 'bloom');
-    out.innerHTML = `<p class="sum" role="status">${esc(replaySummary(season.infections, year, g.name))}</p>`
+    out.innerHTML = `<p class="sum" role="status">${esc(replaySummary(season.infections, Number(first.slice(0, 4)), g.name))}</p>`
       + (w.stale ? '<p class="note">These are saved numbers; the weather service could not be reached just now.</p>' : '')
       + `<div class="legend" aria-hidden="true">${legend()}</div>`
       + `<ul class="rows">${bloom.map((d, i) => staticRow(d, i)).join('')}</ul>`;
@@ -117,7 +121,8 @@ export function showSeason(ctx) {
   fillPickers(ctx);
   if (ready) return;
   ready = true;
-  $('rpYear').addEventListener('change', () => fillDates(ctx));
-  $('rpGroup').addEventListener('change', () => fillDates(ctx));
+  const changed = () => { run++; $('rpOut').innerHTML = ''; fillDates(ctx); };
+  $('rpYear').addEventListener('change', changed);
+  $('rpGroup').addEventListener('change', changed);
   $('rpForm').addEventListener('submit', (e) => { e.preventDefault(); go(ctx); });
 }

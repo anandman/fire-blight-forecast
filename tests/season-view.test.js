@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { replayInputs, replaySummary, replayYears } from '../js/ui/season-view.js';
+import { replayInputs, replaySummary, replayYears, replayRange } from '../js/ui/season-view.js';
 
 test('replayInputs moves month and day into the chosen year', () => {
   assert.deepEqual(
@@ -50,4 +50,9 @@ test('replaySummary caps long lists at 5 dates and "and N more"', () => {
   assert.equal(replaySummary(inf, 2026, 'Apples'),
     '2026, apples: 8 infection days (Apr 1, Apr 2, Apr 3, Apr 4, Apr 5 and 3 more). Blossom blight would have shown around Apr 11, Apr 12, Apr 13, Apr 14, Apr 15 and 3 more.');
   assert.match(replaySummary(inf.slice(0, 6), 2026, 'Apples'), /Apr 5 and Apr 6\)/);
+});
+
+test('replayRange runs a day before bloom to 30 days after petal fall, clamped to 15 days past today', () => {
+  assert.deepEqual(replayRange('2026-04-02', '2026-04-23', '2026-12-04'), { start: '2026-04-01', end: '2026-05-23' });
+  assert.deepEqual(replayRange('2026-04-02', '2026-04-23', '2026-05-01'), { start: '2026-04-01', end: '2026-05-16' });
 });
