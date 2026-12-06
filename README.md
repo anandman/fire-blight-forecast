@@ -37,6 +37,6 @@ Then open http://localhost:8000/.
 
 ## Licence
 
-Licence: not yet chosen.
+Code: MIT (see `LICENSE`). Vendored files keep their own licences: Leaflet (BSD-2-Clause, `vendor/leaflet/LICENSE`) and Atkinson Hyperlegible (SIL Open Font License, `vendor/fonts/OFL.txt`). The test data in `tests/fixtures/` is transcribed from the cited paper.
 
 Not affiliated with or endorsed by UC, CRFG or the authors of the published method.
