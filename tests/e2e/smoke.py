@@ -153,7 +153,7 @@ def main():
         erows = page.locator("#earlierRows .row")
         check("8 earlier rows are newest first", erows.count() == 12 and erows.first.get_attribute("data-date") == "2027-04-12", [erows.count(), erows.first.get_attribute("data-date")])
         looks = page.locator("#watch .look li").all_inner_texts()
-        check("9 watch box: 1 to 3 'Look for' lines", 1 <= len(looks) <= 3 and all(t.startswith("Look for blossom blight ") and "infection)" in t for t in looks), looks)
+        check("9 watch box: 1 to 3 'Look for' lines", 1 <= len(looks) <= 3 and all(t.startswith("Look for blossom blight ") and re.search(r"\(from the .+ infections?(, if the forecast holds)?\)$", t) for t in looks), looks)
         inf_row = page.locator("#earlierRows .row", has=page.locator(".w", has_text="Infection")).first
         inf_date = inf_row.get_attribute("data-date")
         inf_row.click()

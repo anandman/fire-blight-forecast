@@ -83,8 +83,15 @@ export function symptomLine(inf, lastDataDate) {
   return `${lookFor(inf, lastDataDate)}${forecastNote(inf)}`;
 }
 
-// What to look for and when: one line per infection whose symptom date is ahead, at most 7 days past,
-// or not known yet; soonest first, at most three lines. lastDataDate falls back to today when unknown.
+// "Apr 3", "Apr 3 and Apr 4", "Apr 3, Apr 4 and Apr 5".
+const dateList = (dates) => {
+  const d = dates.map(formatShort);
+  return d.length === 1 ? d[0] : `${d.slice(0, -1).join(', ')} and ${d[d.length - 1]}`;
+};
+
+// What to look for and when: one line per look-for date (infections that share it, observed or
+// forecast, are merged), for symptom dates ahead, at most 7 days past, or not known yet; soonest
+// first, at most three lines. lastDataDate falls back to today when unknown.
 export function watch(infections, today, lastDataDate) {
   const after = lastDataDate ?? today;
   const cutoff = addDays(today, -LOOK_KEEP_DAYS);
@@ -92,11 +99,19 @@ export function watch(infections, today, lastDataDate) {
   const list = (infections ?? [])
     .filter((inf) => !inf.symptomsDate || inf.symptomsDate >= cutoff)
     .sort((a, b) => (a.symptomsDate ?? last).localeCompare(b.symptomsDate ?? last) || a.date.localeCompare(b.date));
-  if (list.length === 0) return '';
-  const more = list.length - LOOK_LINES;
+  const groups = new Map(); // in sorted order: soonest look-for date first, observed before forecast within it
+  for (const inf of list) {
+    const key = `${inf.symptomsDate ?? last}|${inf.isForecast ? 1 : 0}`;
+    if (!groups.has(key)) groups.set(key, { first: inf, dates: [] });
+    groups.get(key).dates.push(inf.date);
+  }
+  const merged = [...groups.values()];
+  if (merged.length === 0) return '';
+  const more = merged.length - LOOK_LINES;
+  const text = ({ first, dates }) => `${lookFor(first, after)} (from the ${dateList(dates)} `
+    + `infection${dates.length > 1 ? 's' : ''}${first.isForecast ? ', if the forecast holds' : ''})`;
   return '<ul class="look">'
-    + list.slice(0, LOOK_LINES).map((inf) =>
-      `<li>${esc(`${lookFor(inf, after)} (from the ${formatShort(inf.date)} infection)${forecastNote(inf)}`)}</li>`).join('')
+    + merged.slice(0, LOOK_LINES).map((g) => `<li>${esc(text(g))}</li>`).join('')
     + '</ul>'
     + (more > 0 ? `<p class="more">${esc(`And ${more} more.`)}</p>` : '')
     + '<p class="tip">Wilting, browning blossom clusters.</p>';

@@ -118,7 +118,7 @@ test('watch lists every infection still ahead, soonest first, with the forecast 
   const html = watch([inf('2027-04-03', '2027-04-24'), inf('2027-04-14', '2027-04-27', true)], '2027-04-13', '2027-04-19');
   assert.deepEqual(lines(html), [
     'Look for blossom blight around Apr 24 (from the Apr 3 infection)',
-    'Look for blossom blight around Apr 27 (from the Apr 14 infection) (if the forecast holds)',
+    'Look for blossom blight around Apr 27 (from the Apr 14 infection, if the forecast holds)',
   ]);
   assert.match(html, /Wilting, browning blossom clusters/);
   assert.doesNotMatch(html, /more\./);
@@ -154,6 +154,29 @@ test('watch shows at most three lines, then "and N more"', () => {
     'Look for blossom blight around May 12 (from the Apr 12 infection)',
   ]);
   assert.match(html, /And 2 more\./);
+});
+
+test('watch merges infections that share a look-for line into one', () => {
+  const html = watch([inf('2027-04-10', null), inf('2027-04-08', null), inf('2027-04-09', null), inf('2027-04-03', '2027-04-24'), inf('2027-04-04', '2027-04-24')], '2027-04-13', '2027-04-19');
+  assert.deepEqual(lines(html), [
+    'Look for blossom blight around Apr 24 (from the Apr 3 and Apr 4 infections)',
+    'Look for blossom blight after Apr 19 (from the Apr 8, Apr 9 and Apr 10 infections)',
+  ]);
+});
+
+test('watch keeps observed and forecast infections on separate lines', () => {
+  const html = watch([inf('2027-04-09', null), inf('2027-04-17', null, true), inf('2027-04-18', null, true)], '2027-04-13', '2027-04-19');
+  assert.deepEqual(lines(html), [
+    'Look for blossom blight after Apr 19 (from the Apr 9 infection)',
+    'Look for blossom blight after Apr 19 (from the Apr 17 and Apr 18 infections, if the forecast holds)',
+  ]);
+});
+
+test('watch counts "and N more" in lines, after merging', () => {
+  const many = ['10', '11', '12', '13'].map((d) => inf(`2027-04-${d}`, `2027-05-${d}`));
+  const html = watch([...many, inf('2027-04-14', '2027-05-13')], '2027-04-13', '2027-05-20');
+  assert.equal(lines(html).length, 3);
+  assert.match(html, /And 1 more\./);
 });
 
 test('watch with no infections is empty', () => {
