@@ -2,6 +2,8 @@
 
 A phone-first web page that rates fire blight blossom risk, day by day, for apple and pear trees. Each bloom day gets one of four ratings (Low, Moderate, High, Infection) from four plain checks, and the page says when to look for blossom blight afterwards. It also shows UC's own North Coast rule beside each day.
 
+Live: https://fire-blight-forecast.vercel.app/
+
 It is for backyard growers, built for members of the CRFG Redwood Empire chapter. There is no build step: plain ES modules, a vendored copy of Leaflet and the Atkinson Hyperlegible font.
 
 ## Credit
