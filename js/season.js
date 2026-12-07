@@ -77,8 +77,9 @@ function merge(w, o = {}, st, isToday) {
     dewFrom: !dew ? null : ownDew ? 'you' : 'station',
     own,
     source: own.max || own.min || own.rain || ownDew ? 'you' : st ? 'station' : 'service',
-    // Measured heat only from finished days with good coverage (today is never complete).
-    heat: st && !isToday ? st.heat : null,
+    // Measured heat only from finished days with good coverage (today is never complete),
+    // and not when the member corrected the high or low: then the sine of their numbers.
+    heat: st && !isToday && !own.max && !own.min ? st.heat : null,
   };
 }
 

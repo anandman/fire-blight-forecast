@@ -1,5 +1,5 @@
 // Turns any station's readings into local-day summaries (see the plan, Task 3).
-// Reading: { t: UTC ms, tempF: number|null, tempHiF?, tempLoF?, rainIn (since previous reading), leafWet? (0-100) }.
+// Reading: { t: UTC ms, tempF: number|null, tempHiF?, tempLoF?, rainIn? (since previous reading; absent without a rain gauge), leafWet? (0-100) }.
 import { roundHalfEven } from '../engine/heat.js';
 
 export const GOOD_COVERAGE = 0.8;
@@ -60,7 +60,7 @@ export function toDays(readings, timeZone) {
   const sorted = [...readings].filter((r) => Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
   const acc = new Map();
   const get = (date) => {
-    if (!acc.has(date)) acc.set(date, { date, max: -Infinity, min: Infinity, rain: 0, wetMs: 0, hasWet: false, intMs: 0, dh: { dd40: 0, dd65: 0, dd55: 0 }, n: 0 });
+    if (!acc.has(date)) acc.set(date, { date, max: -Infinity, min: Infinity, rain: 0, hasRain: false, wetMs: 0, hasWet: false, intMs: 0, dh: { dd40: 0, dd65: 0, dd55: 0 }, n: 0 });
     return acc.get(date);
   };
   const keys = sorted.map((r) => localDate(r.t, timeZone));
@@ -68,7 +68,7 @@ export function toDays(readings, timeZone) {
   sorted.forEach((r, i) => {
     const a = get(keys[i]);
     a.n += 1;
-    a.rain += Number.isFinite(r.rainIn) ? r.rainIn : 0;
+    if (Number.isFinite(r.rainIn)) { a.rain += r.rainIn; a.hasRain = true; }
     const hi = num(r.tempHiF) ?? num(r.tempF);
     const lo = num(r.tempLoF) ?? num(r.tempF);
     if (hi != null) a.max = Math.max(a.max, hi);
@@ -113,7 +113,8 @@ export function toDays(readings, timeZone) {
       date: a.date,
       max: Number.isFinite(a.max) ? a.max : null,
       min: Number.isFinite(a.min) ? a.min : null,
-      rain: roundHalfEven(a.rain * 100) / 100,
+      // null without a rain gauge (no reading carried rainIn): the weather service's rain is used instead.
+      rain: a.hasRain ? roundHalfEven(a.rain * 100) / 100 : null,
       dew: a.hasWet && a.wetMs >= HOUR_MS,
       coverage: Math.min(1, a.intMs / dayMs),
       heat: { dd40: roundHalfEven(a.dh.dd40 / 24), dd65: roundHalfEven(a.dh.dd65 / 24), dd55: roundHalfEven(a.dh.dd55 / 24) },

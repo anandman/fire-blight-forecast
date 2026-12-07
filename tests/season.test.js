@@ -323,9 +323,19 @@ test('deleting a spray restores the unsprayed result', () => {
   const one = buildSeason({ ...args, group: group({ sprays: [two[0]] }) });
   const none = buildSeason({ ...args, group: group({ sprays: [] }) });
   const v1 = buildSeason({ ...args, group: group() });
-  assert.notDeepEqual(sprayed.days, none.days);
-  assert.notDeepEqual(sprayed.days, one.days);
-  assert.deepEqual(buildSeason({ ...args, group: group({ sprays: [two[0]] }) }), one);
+  const eips = (s) => s.days.map((d) => d.eip);
+  const risks = (s) => s.days.map((d) => d.risk);
+  // Delete the second spray from the two-spray list: the result is the one-spray season, not the two-spray one.
+  const deleted = buildSeason({ ...args, group: group({ sprays: two.filter((x) => x.date !== '2027-04-03') }) });
+  assert.deepEqual(eips(deleted), eips(one));
+  assert.deepEqual(risks(deleted), risks(one));
+  assert.deepEqual(deleted.days.map((d) => d.spray), one.days.map((d) => d.spray));
+  for (const i of [2, 3]) assert.notEqual(eips(deleted)[i], eips(sprayed)[i]);
+  assert.equal(deleted.days[2].spray, null);
+  // Delete the last one too: back to the unsprayed (v1) result.
+  assert.deepEqual(eips(none), eips(v1));
+  assert.deepEqual(risks(none), risks(v1));
+  for (const i of [1, 2, 3]) assert.notEqual(eips(one)[i], eips(none)[i]);
   assert.deepEqual(none, v1);
 });
 
@@ -346,4 +356,28 @@ test('series spans first bloom to petal fall', () => {
   const t = buildSeason({ weather: open, group: group(), overrides: {}, today: '2027-04-03' });
   assert.deepEqual(t.series.map((p) => [p.date, p.eipMeasured]), [['2027-04-01', null], ['2027-04-02', null], ['2027-04-03', null], ['2027-04-04', null]]);
   assert.deepEqual(buildSeason({ weather: warm4(), group: group({ firstBloom: null }), overrides: {}, today: '2027-04-03' }).series, []);
+});
+
+test('a temperature override on a good station day makes the measured run use the sine', () => {
+  const station = stationOf(sd('2027-04-02', { heat: { dd40: 30, dd65: 10, dd55: 20 } }));
+  const args = { weather: warm4(), group: group(), today: '2027-04-10', station };
+  for (const o of [{ max: 76 }, { min: 49 }]) {
+    const s = buildSeason({ ...args, overrides: { '2027-04-02': o } });
+    assert.equal(s.days[1].measured, 'estimated');
+    assert.equal(s.days[1].eipMeasured, s.days[1].eip);
+  }
+  // A rain-only override keeps the station heat.
+  const r = buildSeason({ ...args, overrides: { '2027-04-02': { rain: 0.2 } } });
+  assert.equal(r.days[1].measured, 'measured');
+});
+
+test('a station day without rain uses the service rain', () => {
+  const w = [wx('2027-04-01', 75, 50), wx('2027-04-02', 75, 50, 0.3), wx('2027-04-03', 75, 50, 0.2), wx('2027-04-04', 75, 50)];
+  const station = stationOf(sd('2027-04-02', { max: 80, min: 55, rain: null }), sd('2027-04-03', { max: 78, min: 52, rain: null, coverage: 0.3, n: 80 }));
+  const s = buildSeason({ weather: w, group: group(), overrides: {}, today: '2027-04-03', station });
+  assert.deepEqual([s.days[1].weather.max, s.days[1].weather.min, s.days[1].weather.rain], [80, 55, 0.3]);
+  assert.equal(s.days[1].source, 'station');
+  assert.equal(s.days[1].checks[2], true);
+  assert.deepEqual([s.days[2].weather.max, s.days[2].weather.rain], [78, 0.2]);
+  assert.equal(s.days[2].source, 'station');
 });

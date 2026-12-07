@@ -99,6 +99,13 @@ test('no leafWet values means no dew', () => {
   assert.equal(toDays(series(D0, D0 + 4 * HOUR, () => ({ tempF: 60 })), LA).get('2026-06-10').dew, false);
 });
 
+test('no rain gauge: rain is null, not 0', () => {
+  const rs = [0, 1, 2].map((i) => ({ t: D0 + i * HOUR, tempF: 55 }));
+  assert.equal(toDays(rs, LA).get('2026-06-10').rain, null);
+  const some = [{ t: D0, tempF: 55 }, { t: D0 + HOUR, tempF: 55, rainIn: 0 }, { t: D0 + 2 * HOUR, tempF: 55, rainIn: Number.NaN }];
+  assert.equal(toDays(some, LA).get('2026-06-10').rain, 0);
+});
+
 test('rain increments sum to the day', () => {
   const rs = [0.1, 0.05, 0.08].map((rainIn, i) => ({ t: D0 + i * HOUR, tempF: 55, rainIn }));
   assert.equal(toDays(rs, LA).get('2026-06-10').rain, 0.23);
