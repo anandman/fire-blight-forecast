@@ -3,7 +3,7 @@ import { addDays, formatShort, todayIn } from '../dates.js';
 import { buildSeason } from '../season.js';
 import { esc, row, legend, stationNote } from './render.js';
 import { eipChart } from './chart.js';
-import { GOOD_COVERAGE } from '../stations/days.js';
+import { goodDayCount, usableStation } from '../stations/days.js';
 
 const $ = (id) => document.getElementById(id);
 const FIRST_YEAR = 2016; // the historical-forecast API starts 2016-01-01
@@ -112,8 +112,8 @@ async function go(ctx) {
     const stn = s.station ? await ctx.getStation({ start, end }, today) : { days: null, note: null };
     ctx.state.onStationProgress = null;
     if (my !== run) return;
-    const good = stn.days ? [...stn.days.values()].filter((d) => d.coverage >= GOOD_COVERAGE).length : 0;
-    const station = good > 0 ? stn.days : undefined;
+    const station = usableStation(stn.days);
+    const good = goodDayCount(stn.days);
     const group = { ...g, firstBloom: first, petalFall: petal };
     const build = (st) => buildSeason({ weather: w.days, group, overrides: {}, today: addDays(end, 1), station: st });
     let season;

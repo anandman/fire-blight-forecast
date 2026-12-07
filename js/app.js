@@ -3,14 +3,17 @@ import { loadSettings, saveSettings, parseOverride, parseSpray } from './store.j
 import { fetchWeather, weatherUrl, WeatherError } from './weather.js';
 import { buildSeason, weatherRange, seasonState, earlierDays } from './season.js';
 import { todayIn, formatDay, validTimeZone } from './dates.js';
-import { esc, card, row, legend, watch, whereLine, symptomLine, reasonsHtml, sourceLine, measuredLine, stationNote } from './ui/render.js';
+import { esc, card, row, legend, watch, whereLine, symptomLine, reasonsHtml, sourceLine, measuredLine, stationNote, groupWord } from './ui/render.js';
 import { eipChart } from './ui/chart.js';
-import { loadStationDays } from './stations/load.js';
+import { loadStationDays, withTimeout } from './stations/load.js';
+import { usableStation } from './stations/days.js';
 import { showSetup } from './ui/setup.js';
 import { showSeason } from './ui/season-view.js';
 
 const DEFAULT_TZ = 'America/Los_Angeles';
 const MEMO_MS = 30 * 60 * 1000;
+const FETCH_TIMEOUT_MS = 20000;
+const STATION_FAIL_MS = 2 * 60 * 1000; // a failed station read is retried after this, not on every render
 const WEATHER_FAIL = "Couldn't get the weather just now";
 const SAVE_FAIL = "Couldn't save on this device; changes last until you close the page.";
 const $ = (id) => document.getElementById(id);
@@ -19,7 +22,7 @@ const FIELDS = { max: 'mx', min: 'mn', rain: 'rn' }; // override field -> input 
 const state = {
   settings: loadSettings(),
   memo: new Map(), // weather URL -> { at, promise }
-  stationMemo: new Map(), // station + range -> { at, promise }
+  stationMemo: new Map(), // station + range -> { at, ttl, promise }
   onStationProgress: null, // the current render's "Reading your station… N of M"
 };
 
@@ -87,9 +90,10 @@ async function getStation(range, today) {
   if (!st.device) return { days: null, note: { kind: 'setup' } };
   const key = `${st.source}|${st.device.id}|${range.start}|${range.end}|${today}`;
   const hit = state.stationMemo.get(key);
-  if (hit && Date.now() - hit.at < MEMO_MS) return hit.promise;
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.promise;
   const promise = loadStationDays({ station: st, ...range, today, timeZone: zone() }, {
-    fetchFn: (...a) => fetch(...a),
+    // A vendor that never answers must not hold the page: each request gives up after 20 s.
+    fetchFn: withTimeout((...a) => fetch(...a), FETCH_TIMEOUT_MS),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     onProgress: (done, total) => state.onStationProgress?.(done, total),
     // Netatmo hands back a new refresh token on every refresh: keep it, or the next visit fails.
@@ -100,14 +104,13 @@ async function getStation(range, today) {
     },
   }).catch(() => ({ days: new Map(), error: "Couldn't reach the station service" }))
     .then(({ days, error }) => ({ days, note: error ? { kind: 'error', message: error } : null }));
-  state.stationMemo.set(key, { at: Date.now(), promise });
-  // A failure is not kept, so the next render tries again (keys fixed in Setup take effect at once).
-  promise.then((r) => { if (r.note && state.stationMemo.get(key)?.promise === promise) state.stationMemo.delete(key); });
+  const entry = { at: Date.now(), ttl: MEMO_MS, promise };
+  state.stationMemo.set(key, entry);
+  // A failure is kept only briefly, so a vendor that hangs doesn't cost 20 s on every page; keys fixed in Setup
+  // clear the memo (a successful Test connection) and take effect at once.
+  promise.then((r) => { if (r.note) { entry.at = Date.now(); entry.ttl = STATION_FAIL_MS; } });
   return promise;
 }
-
-// Station days to hand to the model: only when some day has readings, so a station that can't be read changes nothing.
-const usable = (days) => (days && [...days.values()].some((d) => d.n > 0) ? days : undefined);
 
 // Everything Today and Day need: status, or the built season. onStatus(text) shows loading progress.
 async function loadSeason(onStatus) {
@@ -131,7 +134,7 @@ async function loadSeason(onStatus) {
     }
     state.onStationProgress = onStatus ? (done, total) => onStatus(`Reading your station… ${done} of ${total}`) : null;
     const stn = await getStation(weatherRange(g, today), today);
-    let station = usable(stn.days);
+    let station = usableStation(stn.days);
     let note = stn.note;
     const build = () => buildSeason({ weather: w.days, group: g, overrides: state.settings.overrides, today, station });
     let season;
@@ -314,7 +317,7 @@ async function renderDay(my, date) {
   const spray = sprays.find((x) => x.date === date);
   const future = date > r.today;
   $('sprayForm').dataset.date = date;
-  $('sprayFor').textContent = `Saved for your ${String(r.g.name).toLowerCase()} only.`;
+  $('sprayFor').textContent = `Saved for your ${groupWord(r.g.name)} only.`;
   $('sprayedText').textContent = future ? 'I plan to spray this day' : 'I sprayed this day';
   $('sprayed').checked = Boolean(spray);
   $('spE').value = spray && spray.efficacy !== 100 ? String(spray.efficacy) : '';

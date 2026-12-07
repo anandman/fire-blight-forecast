@@ -102,15 +102,16 @@ export function eipChart(series, { measured = false } = {}) {
   const fc = series.findIndex((p) => p.forecast);
   const fcBand = fc < 0 ? '' : (() => {
     const from = fc === 0 ? 0 : xp(fc) - step / 2;
-    return `<rect class="fc" x="${r1(from)}%" y="${TOP}" width="${r1(100 - from)}%" height="${BASE - TOP}" fill="url(#${hatch})"/>`
-      + `<text class="lbl" x="99%" y="${TOP + 18}" text-anchor="end">forecast</text>`;
+    return `<rect class="fc" x="${r1(from)}%" y="${TOP}" width="${r1(100 - from)}%" height="${BASE - TOP}" fill="url(#${hatch})"/>`;
   })();
+  const fcLabel = fc < 0 ? '' : `<text class="lbl" x="99%" y="${TOP + 18}" text-anchor="end">forecast</text>`;
 
   const refs = REFS.map((r) => {
     const ry = r1(y(r.v));
-    return `<line class="ref" data-v="${r.v}" x1="0" x2="100%" y1="${ry}" y2="${ry}"/>`
-      + `<text class="lbl" x="2" y="${r1(ry - 5)}">${r.v}</text>`;
+    return `<line class="ref" data-v="${r.v}" x1="0" x2="100%" y1="${ry}" y2="${ry}"/>`;
   }).join('');
+  // Drawn last, over the lines and markers, so a marker can never hide them (each has a page-colour halo).
+  const refLabels = REFS.map((r) => `<text class="lbl" x="2" y="${r1(y(r.v) - 5)}">${r.v}</text>`).join('');
 
   const std = linePath(series.map((p, i) => (isNum(p.eip) ? { x: xp(i), y: y(p.eip) } : null)));
   const meas = measured ? linePath(series.map((p, i) => (isNum(p.eipMeasured) ? { x: xp(i), y: y(p.eipMeasured) } : null))) : '';
@@ -137,7 +138,7 @@ export function eipChart(series, { measured = false } = {}) {
     + `<defs><pattern id="${hatch}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hatch" x1="0" y1="0" x2="0" y2="8"/></pattern></defs>`
     + fcBand
     + `<line class="axis" x1="0" x2="100%" y1="${BASE}" y2="${BASE}"/>`
-    + refs + lines + marks + axis
+    + refs + lines + marks + refLabels + fcLabel + axis
     + '</svg>';
   return `<figure class="chart">${svg}<p class="sr">${esc(summary(series, measured))}</p>`
     + `${key({ measured, sprays: series.some((p) => p.spray), infections: series.some((p) => p.infection), forecast: fc >= 0, hatch })}</figure>`;

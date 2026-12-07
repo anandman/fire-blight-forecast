@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadStationDays, cacheFileImport } from '../js/stations/load.js';
+import { loadStationDays, cacheFileImport, withTimeout } from '../js/stations/load.js';
 import { SOURCES, StationError } from '../js/stations/index.js';
 import { localDayStart } from '../js/stations/days.js';
 
@@ -178,4 +178,29 @@ test('file source: cache only, filled by cacheFileImport; no fetch', async () =>
   assert.ok(storage.getItem('fbf.station.file.import'));
   // never throws without usable storage
   assert.doesNotThrow(() => cacheFileImport(station, [], LA, { getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); } }));
+});
+
+test('withTimeout: a vendor that never answers fails the load after the timeout; every day falls back', async () => {
+  const hang = () => new Promise(() => {});
+  const started = Date.now();
+  const res = await loadStationDays(
+    { station: { source: 'ambient', creds: { apiKey: 'k', applicationKey: 'a' }, device: DEVICE }, start: '2026-06-07', end: TODAY, today: TODAY, timeZone: LA },
+    { storage: memStorage(), fetchFn: withTimeout(hang, 30), sleep: async () => {}, now: NOW },
+  );
+  assert.equal(res.error, "Couldn't reach the station service");
+  assert.equal(res.days.size, 0);
+  assert.ok(Date.now() - started < 2000);
+});
+
+test('withTimeout passes the request through, adds an abort signal, and aborts a hung request', async () => {
+  const seen = [];
+  const ok = withTimeout(async (url, init) => { seen.push([url, init]); return { status: 200 }; }, 1000);
+  assert.deepEqual(await ok('https://x/y', { method: 'POST' }), { status: 200 });
+  assert.equal(seen[0][0], 'https://x/y');
+  assert.equal(seen[0][1].method, 'POST');
+  assert.ok(seen[0][1].signal);
+  let signal;
+  const hung = withTimeout((url, init) => { signal = init.signal; return new Promise(() => {}); }, 20);
+  await assert.rejects(hung('https://x/z'));
+  assert.equal(signal.aborted, true);
 });

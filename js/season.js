@@ -116,9 +116,14 @@ function reasonsFor(m, w, prevRain, isForecast, sprayed) {
   return reasons;
 }
 
-const sprayLine = (e, inBloom) => (inBloom
-  ? `Sprayed (${e}%): the count starts again tomorrow`
-  : `Sprayed (${e}%): no effect on blossom risk outside bloom`);
+// The spray line in the day detail. In bloom, with the EIP before and after when the model applied the spray.
+function sprayLine(spray, eip) {
+  const e = spray.efficacy;
+  if (!spray.effective) return `Sprayed (${e}%): no effect on blossom risk outside bloom`;
+  const head = spray.planned ? `Planned spray (${e}%)` : `Sprayed (${e}%)`;
+  const change = spray.eipBefore === undefined ? '' : `EIP ${spray.eipBefore} → ${eip}; `;
+  return `${head}: ${change}the count starts again tomorrow`;
+}
 
 /**
  * `station` (optional): Map<date, StationDay> from js/stations/days.js. With it, the model runs a second
@@ -170,7 +175,7 @@ export function buildSeason({ weather, group, overrides = {}, today, station }) 
     if (stage === 'before' || stage === 'after') {
       if (stage === 'before') { view.risk = 'na'; view.cond = "Bloom hasn't started"; }
       else view.cond = `Bloom ended ${formatShort(group.petalFall)}`;
-      if (view.spray) view.reasons = [sprayLine(efficacy, false)];
+      if (view.spray) view.reasons = [sprayLine(view.spray, null)];
       return view;
     }
     const m = model.days[i];
@@ -180,7 +185,8 @@ export function buildSeason({ weather, group, overrides = {}, today, station }) 
     view.checks = [f.b, f.h, f.w, f.t];
     view.eip = m.eip;
     view.reasons = reasonsFor(m, w, i > 0 ? wet(eff[i - 1]) : 0, isForecast, view.spray !== null);
-    if (view.spray) view.reasons.push(sprayLine(efficacy, true));
+    if (view.spray && m.sprayed) view.spray.eipBefore = m.eipBefore;
+    if (view.spray) view.reasons.push(sprayLine(view.spray, m.eip));
     if (measured) {
       view.eipMeasured = measured.days[i].eip;
       view.riskMeasured = RISK[measured.days[i].risk];

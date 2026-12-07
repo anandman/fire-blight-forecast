@@ -95,3 +95,12 @@ test('eipChart: text is at least 14px and the chart is 220 px tall', () => {
   const sizes = [...html.matchAll(/font-size="(\d+)"/g)].map((m) => Number(m[1]));
   assert.ok(sizes.length > 0 && sizes.every((n) => n >= 14), sizes);
 });
+
+test('eipChart: the 100/200 numerals and the forecast label are drawn after the marks, so marks never cover them', () => {
+  const html = eipChart(series(), { measured: true });
+  const svg = html.slice(0, html.indexOf('</svg><p class="sr"'));
+  const lastMark = Math.max(svg.lastIndexOf('<polygon class="inf"'), svg.lastIndexOf('<polygon class="spray'), svg.lastIndexOf('<path'));
+  for (const label of ['>100</text>', '>200</text>', '>forecast</text>']) {
+    assert.ok(svg.indexOf(label) > lastMark, label);
+  }
+});

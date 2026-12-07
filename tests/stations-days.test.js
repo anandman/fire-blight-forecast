@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toDays, GOOD_COVERAGE } from '../js/stations/days.js';
+import { toDays, GOOD_COVERAGE, goodDayCount, usableStation } from '../js/stations/days.js';
 import { singleSine } from '../js/engine/heat.js';
 import { STS_READINGS } from './fixtures/stations/sts-2026-03-30.js';
 
@@ -128,4 +128,17 @@ test('real data: Santa Rosa STS, 2026-03-30 to 2026-04-01', () => {
     assert.ok(Number.isInteger(d.heat.dd40));
     assert.ok(Math.abs(d.heat.dd40 - singleSine(d.min, d.max, 40, 90)) <= 3, `${date} dd40 ${d.heat.dd40} vs sine ${singleSine(d.min, d.max, 40, 90)}`);
   }
+});
+
+test('goodDayCount and usableStation: only days with good coverage make a station usable', () => {
+  const day = (coverage, n = 100) => ({ coverage, n });
+  const weak = new Map([['2027-04-01', day(0.5)], ['2027-04-02', day(0, 0)]]);
+  const good = new Map([['2027-04-01', day(0.5)], ['2027-04-02', day(0.8)], ['2027-04-03', day(1)]]);
+  assert.equal(goodDayCount(weak), 0);
+  assert.equal(usableStation(weak), undefined);
+  assert.equal(goodDayCount(good), 2);
+  assert.equal(usableStation(good), good);
+  assert.equal(goodDayCount(null), 0);
+  assert.equal(usableStation(undefined), undefined);
+  assert.equal(usableStation(new Map()), undefined);
 });

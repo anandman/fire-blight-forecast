@@ -73,6 +73,11 @@ export function measuredLine(day) {
     return `Measured from your station: EIP ${day.eipMeasured} (${RISK[day.riskMeasured]?.w ?? 'No rating'})`;
   }
   if (day.measured === 'estimated') {
+    const own = day.weather?.own;
+    // The season model drops the station's heat when the member corrected the high or low.
+    if (own?.max || own?.min) {
+      return `Measured line: estimated for this day because you corrected its high or low, from the standard daily curve: EIP ${day.eipMeasured}`;
+    }
     const why = day.isForecast ? 'a forecast day' : 'no full day of station readings';
     return `Measured line: estimated for this day (${why}), from the standard daily curve: EIP ${day.eipMeasured}`;
   }
@@ -112,6 +117,9 @@ export function row(day, i) {
 export function legend() {
   return ['low', 'mod', 'high', 'inf'].map((k) => `<span>${chip(k)}${esc(RISK[k].w)}</span>`).join('');
 }
+
+// A group's name inside a sentence ("your apples"): the built-in names in lower case, a member's own name as typed.
+export const groupWord = (name) => (['Apples', 'Pears'].includes(name) ? name.toLowerCase() : String(name ?? ''));
 
 // Header line: where the trees are and which bloom group is shown.
 export function whereLine(location, group) {

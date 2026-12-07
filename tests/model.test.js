@@ -124,6 +124,17 @@ for (const [pct, table] of [[100, T2_SPRAY_100], [90, T2_SPRAY_90]]) {
   });
 }
 
+test('a sprayed day reports its EIP before the spray (section 5 example: 230 -> 23 at 90%)', () => {
+  const rows = T1[3];
+  const i = rows.findIndex((r) => r.date === '4/25');
+  for (const pct of [90, 100]) {
+    const { days } = predict(ex3({ '4/25': pct }), 'apple');
+    assert.deepEqual([days[i].eipBefore, days[i].eip], [230, pct === 90 ? 23 : 0], String(pct));
+    assert.equal(days[i + 1].eipBefore, undefined);
+  }
+  assert.equal(predict(ex3({}), 'apple').days[i].eipBefore, undefined);
+});
+
 test('spray day counts as wet', () => {
   const { days } = predict([{ max: 60, min: 45, wet: 0, stage: 'none' }, { ...bloom(80, 60, 0), spray: 100 }], 'apple');
   assert.equal(days[1].flags.w, true);

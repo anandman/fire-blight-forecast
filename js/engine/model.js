@@ -2,7 +2,8 @@
 // Turechek & Biggs 2015 (see tests/fixtures/turechek-biggs-2015.js).
 // A day may carry `heat` ({dd40, dd65, dd55}, e.g. measured by a station): it replaces the sine values for that day.
 // A day may carry `spray` (efficacy %, 0 < E <= 100); output days carry `sprayed`
-// (true when the model applied that day's spray: a sprayed day inside bloom, not a 24F kill day).
+// (true when the model applied that day's spray: a sprayed day inside bloom, not a 24F kill day)
+// and, on those days, `eipBefore` (the day's EIP before the spray reduced it).
 import { singleSine, degreeHours, roundHalfEven, roundHalfEven1, DD40, DD65, DD55 } from './heat.js';
 
 export const RULES = {
@@ -61,6 +62,7 @@ export function predict(days, crop) {
         // Spray (section 5): reduce today's EIP and clock; the window restarts tomorrow.
         // Section 5 names only the EIP; Table 2 (90%: CH65 456 -> 46) shows the clock is reduced too.
         // The paper's spray-day DD40 (0) and DH65 (0 / 14) are display values; our daily dd40/dh65 stay the weather's.
+        o.eipBefore = e; // shown in the day detail: "EIP 230 -> 23"
         clock = (clock * (100 - sprayE)) / 100;
         e = roundHalfEven((e * (100 - sprayE)) / 100);
         ws = Math.min(i + 1, n - 1);

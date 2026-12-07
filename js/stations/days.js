@@ -4,6 +4,17 @@ import { roundHalfEven } from '../engine/heat.js';
 
 export const GOOD_COVERAGE = 0.8;
 
+// How many of a station's days are good enough to use (coverage at least GOOD_COVERAGE).
+export function goodDayCount(days) {
+  let n = 0;
+  for (const d of days?.values() ?? []) if (d.coverage >= GOOD_COVERAGE) n += 1;
+  return n;
+}
+
+// The station's days, or undefined when none is good enough: then the page runs on the weather service alone
+// (no measured line, no "estimated" notes).
+export const usableStation = (days) => (goodDayCount(days) > 0 ? days : undefined);
+
 const MAX_GAP_MS = 2 * 3600000;
 const HOUR_MS = 3600000;
 const DAY_PARTS = { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' };

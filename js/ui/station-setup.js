@@ -2,7 +2,7 @@
 import { SOURCES, getSource } from '../stations/index.js';
 import { parseCsv, fromMapping } from '../stations/file.js';
 import { toDays, GOOD_COVERAGE } from '../stations/days.js';
-import { cacheFileImport } from '../stations/load.js';
+import { cacheFileImport, withTimeout } from '../stations/load.js';
 import { distKm } from './setup.js';
 import { esc } from './render.js';
 
@@ -143,12 +143,13 @@ async function testConnection() {
   draw();
   try {
     const list = await source.listDevices(st.creds, {
-      fetchFn: (...a) => fetch(...a),
+      fetchFn: withTimeout((...a) => fetch(...a), 20000),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       timeZone: tz(),
       now: Date.now(),
     });
     if (list.creds) { st.creds = { ...list.creds }; ctx.save(); }
+    ctx.onChange(); // working keys: read the station afresh on the next page
     devices = Array.isArray(list) ? [...list] : [];
     status = devices.length ? `Connected. ${devices.length === 1 ? 'Found 1 station.' : `Found ${devices.length} stations.`}` : 'Connected, but no stations were found on this account.';
   } catch (e) {

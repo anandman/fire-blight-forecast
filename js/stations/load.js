@@ -95,3 +95,21 @@ export function cacheFileImport(station, readings, timeZone, storage) {
   for (const [date, day] of toDays(readings, timeZone)) cache[date] = day;
   writeCache(station, storage, cache);
 }
+
+// A fetch that gives up after `ms`: aborts the request and rejects, so a vendor that never answers fails like any
+// other unreachable vendor (the loader then reports it and the page rates from the weather service).
+// Uses AbortController and a timer rather than AbortSignal.timeout, which older phones lack.
+export function withTimeout(fetchFn, ms) {
+  return (url, init = {}) => {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        ctrl?.abort();
+        reject(new Error('timed out'));
+      }, ms);
+    });
+    const request = fetchFn(url, ctrl ? { ...init, signal: ctrl.signal } : init);
+    return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
+  };
+}

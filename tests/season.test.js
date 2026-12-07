@@ -293,15 +293,16 @@ test('planned spray', () => {
   const base = buildSeason({ weather: warm4(), group: group(), overrides: {}, today: '2027-04-02' });
   const s = buildSeason({ weather: warm4(), group: g, overrides: {}, today: '2027-04-02' });
   const d = s.days[2];
-  assert.deepEqual(d.spray, { efficacy: 100, planned: true, effective: true });
+  assert.deepEqual(d.spray, { efficacy: 100, planned: true, effective: true, eipBefore: base.days[2].eip });
   assert.ok(base.days[2].eip > 0);
   assert.ok(d.eip < base.days[2].eip);
-  assert.equal(d.reasons.at(-1), 'Sprayed (100%): the count starts again tomorrow');
+  assert.equal(d.reasons.at(-1), `Planned spray (100%): EIP ${base.days[2].eip} → ${d.eip}; the count starts again tomorrow`);
   assert.equal(d.checks[2], true);
   assert.equal(d.reasons[2], 'Sprayed: a spray day counts as wet');
   assert.equal(s.days[1].spray, null);
   const past = buildSeason({ weather: warm4(), group: g, overrides: {}, today: '2027-04-05' });
   assert.equal(past.days[2].spray.planned, false);
+  assert.equal(past.days[2].reasons.at(-1), `Sprayed (100%): EIP ${base.days[2].eip} → ${past.days[2].eip}; the count starts again tomorrow`);
 });
 
 test('spray outside bloom has no effect and says so', () => {

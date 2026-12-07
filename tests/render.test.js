@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spraysHtml } from '../js/ui/setup.js';
-import { esc, card, row, chip, legend, watch, whereLine, symptomLine, RISK, reasonsHtml, sourceLine, measuredLine, stationNote } from '../js/ui/render.js';
+import { esc, card, row, chip, legend, watch, whereLine, symptomLine, RISK, reasonsHtml, sourceLine, measuredLine, stationNote, groupWord } from '../js/ui/render.js';
 
 const dayView = (over = {}) => ({
   date: '2027-04-13', isToday: true, isForecast: false, stage: 'bloom',
@@ -258,4 +258,22 @@ test('Setup lists a group\'s sprays with Remove, planned and outside-bloom tags'
   assert.match(html, /Thu Apr 15 · 100% · planned</);
   assert.match(spraysHtml({ ...g, sprays: [] }, '2027-04-13'), /Sprays: none/);
   assert.match(spraysHtml({ name: 'x', firstBloom: null, petalFall: null }, '2027-04-13'), /Sprays: none/);
+});
+
+test('measuredLine: a day the member corrected (high or low) is estimated because of their numbers', () => {
+  const own = (o) => ({ max: 70, min: 50, rain: 0, dew: false, own: { max: false, min: false, rain: false, ...o } });
+  for (const o of [{ max: true }, { min: true }]) {
+    const line = measuredLine(dayView({ measured: 'estimated', eipMeasured: 90, riskMeasured: 'mod', source: 'you', weather: own(o) }));
+    assert.equal(line, 'Measured line: estimated for this day because you corrected its high or low, from the standard daily curve: EIP 90');
+  }
+  // A rain correction alone doesn't stop the station's heat being used, so it isn't the reason.
+  const rain = measuredLine(dayView({ measured: 'estimated', eipMeasured: 90, riskMeasured: 'mod', weather: own({ rain: true }) }));
+  assert.match(rain, /no full day of station readings/);
+});
+
+test('groupWord: the built-in names read "apples"/"pears"; a member-named group keeps its name as typed', () => {
+  assert.equal(groupWord('Apples'), 'apples');
+  assert.equal(groupWord('Pears'), 'pears');
+  assert.equal(groupWord('Gravenstein Block'), 'Gravenstein Block');
+  assert.equal(groupWord('Apples 2'), 'Apples 2');
 });
