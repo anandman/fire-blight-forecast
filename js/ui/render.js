@@ -28,6 +28,10 @@ function dayLabel(day) {
   return formatDay(day.date);
 }
 
+// The spray marker (the chart uses the same triangle).
+const SPRAY_ICO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16L12 19Z" fill="currentColor"/></svg>';
+const sprayWord = (s) => (s.planned ? `Planned spray ${s.efficacy}%` : `Sprayed ${s.efficacy}%`);
+
 // Today's (or any day's) card. link: false for the day view, where the card is not a button.
 export function card(day, { label, link = true } = {}) {
   const k = RISK[day.risk] ? day.risk : 'none';
@@ -38,11 +42,60 @@ export function card(day, { label, link = true } = {}) {
   const inner = `<div class="day">${esc(label ?? dayLabel(day))}</div>`
     + `<div class="rate">${ico(k)}<span>${esc(rateWord(k))}</span></div>`
     + (day.cond ? `<p class="cond">${esc(day.cond)}</p>` : '')
+    + (day.spray ? `<p class="spr">${SPRAY_ICO}${esc(sprayWord(day.spray))}</p>` : '')
     + checks
     + (day.uc ? `<div class="uc">${esc(day.uc)}</div>` : '');
   return link
     ? `<a class="card" href="#day/${esc(day.date)}" style="${fill(k)}">${inner}</a>`
     : `<div class="card" style="${fill(k)}">${inner}</div>`;
+}
+
+// The Day view's reasons: one line per check (tick or cross), then any further line (the spray line) in its
+// own box. Outside bloom there are no checks, so every line goes in the box.
+export function reasonsHtml(day) {
+  if (!day.reasons) return '';
+  const n = day.checks ? Math.min(day.checks.length, day.reasons.length) : 0;
+  const checked = day.reasons.slice(0, n).map((txt, i) => {
+    const ok = day.checks[i];
+    return `<li class="${ok ? 'yes' : 'no'}"><span class="mk" aria-hidden="true">${ok ? '✓' : '✕'}</span><span>${esc(txt)}</span></li>`;
+  }).join('');
+  const rest = day.reasons.slice(n).map((txt) => `<p class="msg spray">${SPRAY_ICO}<span>${esc(txt)}</span></p>`).join('');
+  return (checked ? `<ul class="help">${checked}</ul>` : '') + rest;
+}
+
+const SOURCE = { station: 'your station', service: 'the weather service', you: 'you' };
+export const sourceLine = (day) => `Numbers from: ${SOURCE[day.source] ?? SOURCE.service}`;
+
+// The measured run, shown only in the day detail and on the chart. Only when there is a number to show.
+export function measuredLine(day) {
+  if (typeof day.eipMeasured !== 'number') return '';
+  if (day.measured === 'measured') {
+    return `Measured from your station: EIP ${day.eipMeasured} (${RISK[day.riskMeasured]?.w ?? 'No rating'})`;
+  }
+  if (day.measured === 'estimated') {
+    const own = day.weather?.own;
+    // The season model drops the station's heat when the member corrected the high or low.
+    if (own?.max || own?.min) {
+      return `Measured line: estimated for this day because you corrected its high or low, from the standard daily curve: EIP ${day.eipMeasured}`;
+    }
+    const why = day.isForecast ? 'a forecast day' : 'no full day of station readings';
+    return `Measured line: estimated for this day (${why}), from the standard daily curve: EIP ${day.eipMeasured}`;
+  }
+  return '';
+}
+
+// A line about the weather station under Today: setup not finished (gentle), or the station couldn't be read.
+export function stationNote(note) {
+  if (note?.kind === 'setup') {
+    return '<p class="note">Your weather station isn\'t set up yet: <a href="#setup">finish it in Setup</a>. Until then the page uses the weather service.</p>';
+  }
+  if (note?.kind === 'clash') {
+    return '<p class="msg stn">Using the weather service: a day you corrected has a low above your station\'s high<small>Check the days you corrected.</small></p>';
+  }
+  if (note?.kind === 'error') {
+    return `<p class="msg stn">Couldn't reach your station; using the weather service for those days<small>${esc(note.message)}</small></p>`;
+  }
+  return '';
 }
 
 export function chip(risk) {
@@ -64,6 +117,9 @@ export function row(day, i) {
 export function legend() {
   return ['low', 'mod', 'high', 'inf'].map((k) => `<span>${chip(k)}${esc(RISK[k].w)}</span>`).join('');
 }
+
+// A group's name inside a sentence ("your apples"): the built-in names in lower case, a member's own name as typed.
+export const groupWord = (name) => (['Apples', 'Pears'].includes(name) ? name.toLowerCase() : String(name ?? ''));
 
 // Header line: where the trees are and which bloom group is shown.
 export function whereLine(location, group) {

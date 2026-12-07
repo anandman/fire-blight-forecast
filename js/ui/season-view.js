@@ -1,7 +1,9 @@
 // Past years: replay a season with the chosen bloom dates. Nothing here is saved to settings.
 import { addDays, formatShort, todayIn } from '../dates.js';
 import { buildSeason } from '../season.js';
-import { esc, row, legend } from './render.js';
+import { esc, row, legend, stationNote } from './render.js';
+import { eipChart } from './chart.js';
+import { goodDayCount, usableStation } from '../stations/days.js';
 
 const $ = (id) => document.getElementById(id);
 const FIRST_YEAR = 2016; // the historical-forecast API starts 2016-01-01
@@ -103,20 +105,39 @@ async function go(ctx) {
   try {
     const w = await ctx.getWeather({ lat: loc.lat, lon: loc.lon, start, end, today });
     if (my !== run) return;
+    // The station's days for that range, where it has them (cached on the device, or still kept by the vendor).
+    ctx.state.onStationProgress = (done, total) => {
+      if (my === run) out.innerHTML = `<p class="msg">${esc(`Reading your station… ${done} of ${total}`)}</p>`;
+    };
+    const stn = s.station ? await ctx.getStation({ start, end }, today) : { days: null, note: null };
+    ctx.state.onStationProgress = null;
+    if (my !== run) return;
+    const station = usableStation(stn.days);
+    const good = goodDayCount(stn.days);
     const group = { ...g, firstBloom: first, petalFall: petal };
-    const season = buildSeason({ weather: w.days, group, overrides: {}, today: addDays(end, 1) });
+    const build = (st) => buildSeason({ weather: w.days, group, overrides: {}, today: addDays(end, 1), station: st });
+    let season;
+    try {
+      season = build(station);
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e;
+      season = build(undefined); // cannot happen without overrides, but never blank the page
+    }
     const bloom = season.days.filter((d) => d.stage === 'bloom');
     out.innerHTML = `<p class="sum" role="status">${esc(replaySummary(season.infections, Number(first.slice(0, 4)), g.name))}</p>`
       + (w.stale ? '<p class="note">These are saved numbers; the weather service could not be reached just now.</p>' : '')
+      + stationNote(stn.note)
+      + (station ? `<p class="note">Your station's readings are used for ${good} of these days.</p>` : '')
+      + `<h3>Risk score that bloom</h3>${eipChart(season.series, { measured: Boolean(station) })}`
       + `<div class="legend" aria-hidden="true">${legend()}</div>`
       + `<ul class="rows">${bloom.map((d, i) => staticRow(d, i)).join('')}</ul>`;
   } catch (e) {
     if (my !== run) return;
-    out.innerHTML = `<p class="msg">${esc(e?.message || "Couldn't get the weather just now")}.</p>`;
+    out.innerHTML = `<p class="msg">${esc(e?.name === 'WeatherError' && e.message ? e.message : "Couldn't get the weather just now")}.</p>`;
   }
 }
 
-// ctx: { state, getToday, zone, getWeather }
+// ctx: { state, getToday, zone, getWeather, getStation }
 export function showSeason(ctx) {
   fillPickers(ctx);
   if (ready) return;

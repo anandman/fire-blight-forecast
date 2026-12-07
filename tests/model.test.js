@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { predict } from '../js/engine/model.js';
-import { T1, T2 } from './fixtures/turechek-biggs-2015.js';
+import { singleSine, DD40, DD65, DD55 } from '../js/engine/heat.js';
+import { T1, T2, T2_SPRAY_100, T2_SPRAY_90 } from './fixtures/turechek-biggs-2015.js';
 
 const bloom = (max, min, wet = 0) => ({ max, min, wet, stage: 'bloom' });
 const mk = (list, stage = 'bloom') => list.map(([max, min]) => ({ max, min, wet: 0, stage }));
@@ -106,4 +107,94 @@ test('dew counts today but not yesterday', () => {
 
 test('min above max throws RangeError (1.3)', () => {
   assert.throws(() => predict([bloom(50, 60)], 'apple'), RangeError);
+});
+
+const ex3 = (sprays) => T1[3].map((r) => ({ ...bloom(r.max, r.min, r.wet), ...(sprays[r.date] ? { spray: sprays[r.date] } : {}) }));
+
+for (const [pct, table] of [[100, T2_SPRAY_100], [90, T2_SPRAY_90]]) {
+  test(`paper Table 2, spray ${pct}% on 4/25`, () => {
+    const rows = T1[3];
+    const { days } = predict(ex3({ '4/25': pct }), 'apple');
+    for (const [date, e] of Object.entries(table)) {
+      const i = rows.findIndex((r) => r.date === date);
+      assert.deepEqual([days[i].ch, days[i].eip], [e.ch, e.eip], date);
+      if (e.win) assert.equal(rows[days[i].ws].date, e.win, date);
+      assert.equal(days[i].sprayed, date === '4/25', date);
+    }
+  });
+}
+
+test('a sprayed day reports its EIP before the spray (section 5 example: 230 -> 23 at 90%)', () => {
+  const rows = T1[3];
+  const i = rows.findIndex((r) => r.date === '4/25');
+  for (const pct of [90, 100]) {
+    const { days } = predict(ex3({ '4/25': pct }), 'apple');
+    assert.deepEqual([days[i].eipBefore, days[i].eip], [230, pct === 90 ? 23 : 0], String(pct));
+    assert.equal(days[i + 1].eipBefore, undefined);
+  }
+  assert.equal(predict(ex3({}), 'apple').days[i].eipBefore, undefined);
+});
+
+test('spray day counts as wet', () => {
+  const { days } = predict([{ max: 60, min: 45, wet: 0, stage: 'none' }, { ...bloom(80, 60, 0), spray: 100 }], 'apple');
+  assert.equal(days[1].flags.w, true);
+});
+
+test('two sprays on consecutive days', () => {
+  const rows = T1[3];
+  const at = (date) => rows.findIndex((r) => r.date === date);
+  const { days } = predict(ex3({ '4/25': 100, '4/26': 100 }), 'apple');
+  assert.equal(days[at('4/26')].eip, 0);
+  assert.equal(days[at('4/26')].sprayed, true);
+  // 4/27 counts its own heat only (24 DH): nothing carried from 4/25.
+  const d = days[at('4/27')];
+  assert.deepEqual([d.ch, d.eip], [24, 12]);
+  assert.ok(d.ws >= at('4/26'));
+});
+
+test('spray before bloom has no effect', () => {
+  const d = [{ max: 80, min: 50, wet: 0, stage: 'none' }, bloom(80, 50), bloom(85, 60), bloom(64, 50)];
+  const base = predict(d, 'apple').days;
+  const sprayed = predict([{ ...d[0], spray: 100 }, ...d.slice(1)], 'apple').days;
+  assert.deepEqual(sprayed.map((x) => x.eip), base.map((x) => x.eip));
+  assert.deepEqual(sprayed.map((x) => x.ws), base.map((x) => x.ws));
+  assert.equal(sprayed[0].sprayed, false);
+});
+
+test('spray on the first row (2.11)', () => {
+  const { days } = predict([{ ...bloom(80, 60), spray: 100 }, bloom(80, 60)], 'apple');
+  assert.equal(days[0].eip, 0);
+  assert.equal(days[1].eip, predict([bloom(80, 60)], 'apple').days[0].eip); // own heat only, zero carry
+});
+
+const sineHeat = (d) => ({
+  dd40: singleSine(d.min, d.max, ...DD40),
+  dd65: singleSine(d.min, d.max, ...DD65),
+  dd55: singleSine(d.min, d.max, ...DD55),
+});
+
+test('heat equal to the sine values changes nothing', () => {
+  const days = T1[3].map((r) => bloom(r.max, r.min, r.wet));
+  const withHeat = days.map((d) => ({ ...d, heat: sineHeat(d) }));
+  assert.deepEqual(predict(withHeat, 'apple'), predict(days, 'apple'));
+});
+
+test('heat overrides the sine', () => {
+  const day = { ...bloom(70, 50), heat: { dd40: 30, dd65: 10, dd55: 20 } };
+  const { days } = predict([day], 'apple');
+  assert.equal(days[0].dh65, 240);
+  assert.equal(days[0].eip, 121);
+  assert.equal(days[0].dd40, 30);
+});
+
+test('mixed days: days without heat use the sine', () => {
+  const days = T1[3].map((r) => bloom(r.max, r.min, r.wet));
+  const mixed = days.map((d, i) => (i % 2 ? { ...d, heat: sineHeat(d) } : d));
+  assert.deepEqual(predict(mixed, 'apple'), predict(days, 'apple'));
+  const over = days.map((d, i) => (i === 1 ? { ...d, heat: { dd40: 0, dd65: 0, dd55: 0 } } : d));
+  const a = predict(over, 'apple').days;
+  const b = predict(days, 'apple').days;
+  assert.equal(a[1].dh65, 0);
+  assert.equal(a[0].dh65, b[0].dh65);
+  assert.equal(a[2].dh65, b[2].dh65);
 });

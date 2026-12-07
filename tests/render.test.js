@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { esc, card, row, chip, legend, watch, whereLine, symptomLine, RISK } from '../js/ui/render.js';
+import { spraysHtml } from '../js/ui/setup.js';
+import { esc, card, row, chip, legend, watch, whereLine, symptomLine, RISK, reasonsHtml, sourceLine, measuredLine, stationNote, groupWord } from '../js/ui/render.js';
 
 const dayView = (over = {}) => ({
   date: '2027-04-13', isToday: true, isForecast: false, stage: 'bloom',
@@ -188,4 +189,91 @@ test('symptomLine for the Day view of an infection day', () => {
   assert.equal(symptomLine(inf('2027-04-03', '2027-04-24'), '2027-04-19'), 'Look for blossom blight around Apr 24');
   assert.equal(symptomLine(inf('2027-04-14', '2027-04-27', true), '2027-04-19'), 'Look for blossom blight around Apr 27 (if the forecast holds)');
   assert.equal(symptomLine(inf('2027-04-14', null, true), '2027-04-19'), 'Look for blossom blight after Apr 19 (if the forecast holds)');
+});
+
+test('card shows "Sprayed 100%" on a spray day and "Planned spray" on a future one', () => {
+  const done = card(dayView({ spray: { efficacy: 100, planned: false, effective: true } }));
+  assert.match(done, /Sprayed 100%/);
+  assert.doesNotMatch(done, /Planned/);
+  const planned = card(dayView({ isToday: false, isForecast: true, spray: { efficacy: 80, planned: true, effective: true } }));
+  assert.match(planned, /Planned spray/);
+  assert.doesNotMatch(planned, /Sprayed/);
+  assert.doesNotMatch(card(dayView({ spray: null })), /Sprayed|Planned spray/);
+  assert.doesNotMatch(card(dayView()), /Sprayed|Planned spray/);
+});
+
+test('reasonsHtml: four checked lines, and the spray line in its own box', () => {
+  const d = dayView({
+    reasons: ['Blossoms open', 'Warm', 'Sprayed: a spray day counts as wet', 'Warm to infect', 'Sprayed (100%): the count starts again tomorrow'],
+    checks: [true, true, true, true],
+    spray: { efficacy: 100, planned: false, effective: true },
+  });
+  const html = reasonsHtml(d);
+  assert.equal((html.match(/<li class="yes"/g) || []).length, 4);
+  assert.match(html, /<p class="msg spray">[^]*Sprayed \(100%\): the count starts again tomorrow/);
+  assert.doesNotMatch(html, /undefined/);
+});
+
+test('reasonsHtml: a spray outside bloom (no checks) does not crash', () => {
+  const d = dayView({ stage: 'before', risk: 'na', checks: null, reasons: ['Sprayed (100%): no effect on blossom risk outside bloom'],
+    spray: { efficacy: 100, planned: false, effective: false } });
+  const html = reasonsHtml(d);
+  assert.doesNotMatch(html, /<li/);
+  assert.match(html, /no effect on blossom risk outside bloom/);
+  assert.equal(reasonsHtml(dayView({ reasons: null, checks: null })), '');
+});
+
+test('sourceLine names where the day\'s numbers came from', () => {
+  assert.equal(sourceLine(dayView({ source: 'station' })), 'Numbers from: your station');
+  assert.equal(sourceLine(dayView({ source: 'service' })), 'Numbers from: the weather service');
+  assert.equal(sourceLine(dayView({ source: 'you' })), 'Numbers from: you');
+});
+
+test('measuredLine: measured, estimated, or nothing without a number', () => {
+  assert.equal(measuredLine(dayView({ measured: 'measured', eipMeasured: 132, riskMeasured: 'high' })),
+    'Measured from your station: EIP 132 (High)');
+  assert.match(measuredLine(dayView({ measured: 'estimated', eipMeasured: 90, riskMeasured: 'mod' })), /^Measured line: estimated for this day/);
+  assert.equal(measuredLine(dayView({ measured: 'measured', eipMeasured: null, riskMeasured: null })), '');
+  assert.equal(measuredLine(dayView({ measured: null, eipMeasured: null })), '');
+});
+
+test('stationNote: a gentle Setup link when unfinished, one line on a failure, nothing when fine', () => {
+  const setup = stationNote({ kind: 'setup' });
+  assert.match(setup, /href="#setup"/);
+  assert.doesNotMatch(setup, /Couldn't reach/);
+  const err = stationNote({ kind: 'error', message: 'Your keys were <refused>' });
+  assert.match(err, /Couldn't reach your station; using the weather service for those days/);
+  assert.match(err, /<small>Your keys were &lt;refused&gt;<\/small>/);
+  assert.equal(stationNote(null), '');
+  assert.match(stationNote({ kind: 'clash' }), /Using the weather service/);
+});
+
+test('Setup lists a group\'s sprays with Remove, planned and outside-bloom tags', () => {
+  const g = { name: 'Apples', firstBloom: '2027-04-01', petalFall: '2027-04-20', sprays: [
+    { date: '2027-03-04', efficacy: 100 }, { date: '2027-04-05', efficacy: 90 }, { date: '2027-04-15', efficacy: 100 }] };
+  const html = spraysHtml(g, '2027-04-13');
+  assert.equal((html.match(/data-spray="/g) || []).length, 3);
+  assert.match(html, /Thu Mar 4 · 100% · outside bloom, no effect/);
+  assert.match(html, /Mon Apr 5 · 90%</);
+  assert.match(html, /Thu Apr 15 · 100% · planned</);
+  assert.match(spraysHtml({ ...g, sprays: [] }, '2027-04-13'), /Sprays: none/);
+  assert.match(spraysHtml({ name: 'x', firstBloom: null, petalFall: null }, '2027-04-13'), /Sprays: none/);
+});
+
+test('measuredLine: a day the member corrected (high or low) is estimated because of their numbers', () => {
+  const own = (o) => ({ max: 70, min: 50, rain: 0, dew: false, own: { max: false, min: false, rain: false, ...o } });
+  for (const o of [{ max: true }, { min: true }]) {
+    const line = measuredLine(dayView({ measured: 'estimated', eipMeasured: 90, riskMeasured: 'mod', source: 'you', weather: own(o) }));
+    assert.equal(line, 'Measured line: estimated for this day because you corrected its high or low, from the standard daily curve: EIP 90');
+  }
+  // A rain correction alone doesn't stop the station's heat being used, so it isn't the reason.
+  const rain = measuredLine(dayView({ measured: 'estimated', eipMeasured: 90, riskMeasured: 'mod', weather: own({ rain: true }) }));
+  assert.match(rain, /no full day of station readings/);
+});
+
+test('groupWord: the built-in names read "apples"/"pears"; a member-named group keeps its name as typed', () => {
+  assert.equal(groupWord('Apples'), 'apples');
+  assert.equal(groupWord('Pears'), 'pears');
+  assert.equal(groupWord('Gravenstein Block'), 'Gravenstein Block');
+  assert.equal(groupWord('Apples 2'), 'Apples 2');
 });

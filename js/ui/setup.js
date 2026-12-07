@@ -1,8 +1,9 @@
 // Setup view: where the trees are (Leaflet map, location, town search) and the bloom groups.
 import { searchPlaces } from '../weather.js';
 import { validateGroup, newSeasonEdit } from '../store.js';
-import { validTimeZone } from '../dates.js';
+import { validTimeZone, formatDay } from '../dates.js';
 import { esc } from './render.js';
+import { showStationSetup } from './station-setup.js';
 
 const SEBASTOPOL = [38.402, -122.824];
 const NEAR_KM = 15;
@@ -32,7 +33,7 @@ function loadLeaflet() {
   return leaflet;
 }
 
-function distKm(a, b) {
+export function distKm(a, b) {
   const r = Math.PI / 180;
   const dLat = (b.lat - a.lat) * r;
   const dLon = (b.lon - a.lon) * r;
@@ -154,7 +155,22 @@ function onPickResult(e) {
 
 // ---- Bloom groups ----
 
-function groupHtml(g, i, many) {
+// The group's sprays, each with a Remove button. Sprays are entered from a day's page.
+export function spraysHtml(g, today) {
+  const list = g.sprays ?? [];
+  if (list.length === 0) return '<p class="note sprays">Sprays: none. To add one, open that day from Today and use the Spray box.</p>';
+  const outside = (d) => d < (g.firstBloom ?? '') || (g.petalFall && d >= g.petalFall);
+  const items = list.map((x) => {
+    const tags = [`${x.efficacy}%`];
+    if (today && x.date > today) tags.push('planned');
+    if (g.firstBloom && outside(x.date)) tags.push('outside bloom, no effect');
+    return `<li><span>${esc(formatDay(x.date))} · ${esc(tags.join(' · '))}</span>`
+      + `<button class="btn" type="button" data-spray="${esc(x.date)}" aria-label="Remove the ${esc(formatDay(x.date))} spray">Remove</button></li>`;
+  }).join('');
+  return `<p class="note sprays" style="margin-bottom:4px">Sprays:</p><ul class="spraylist">${items}</ul>`;
+}
+
+function groupHtml(g, i, many, today) {
   const crop = (c, word) => `<button type="button" data-crop="${c}" aria-pressed="${g.crop === c}">${word}</button>`;
   return `<div class="plant" data-id="${esc(g.id)}">
   <label for="gn-${i}">Name</label><input id="gn-${i}" data-f="name" value="${esc(g.name)}" autocomplete="off" aria-describedby="ge-${i}">
@@ -165,13 +181,15 @@ function groupHtml(g, i, many) {
   </div>
   <span class="err" id="ge-${i}" role="alert"></span>
   <p class="note" data-note role="status"></p>
+  ${spraysHtml(g, today)}
   ${many ? '<div class="pick" style="margin-top:12px"><button class="btn" type="button" data-remove>Remove this group</button></div>' : ''}
 </div>`;
 }
 
 function drawGroups() {
   const gs = ctx.state.settings.groups;
-  $('groups').innerHTML = gs.map((g, i) => groupHtml(g, i, gs.length > 1)).join('');
+  const today = ctx.getToday();
+  $('groups').innerHTML = gs.map((g, i) => groupHtml(g, i, gs.length > 1, today)).join('');
 }
 
 const groupOf = (el) => {
@@ -217,6 +235,13 @@ function onGroupClick(e) {
     ctx.save();
     return;
   }
+  const sprayBtn = e.target.closest('button[data-spray]');
+  if (sprayBtn) {
+    g.sprays = (g.sprays ?? []).filter((x) => x.date !== sprayBtn.dataset.spray);
+    ctx.save();
+    drawGroups();
+    return;
+  }
   if (e.target.closest('button[data-remove]')) {
     if (!window.confirm(`Remove ${g.name || 'this group'}?`)) return;
     const s = ctx.state.settings;
@@ -231,7 +256,7 @@ function onGroupClick(e) {
 function addGroup() {
   const s = ctx.state.settings;
   const n = s.groups.filter((g) => g.crop === 'apple').length + 1;
-  s.groups.push({ id: `g${Date.now().toString(36)}`, name: `Apples ${n}`, crop: 'apple', firstBloom: null, petalFall: null });
+  s.groups.push({ id: `g${Date.now().toString(36)}`, name: `Apples ${n}`, crop: 'apple', firstBloom: null, petalFall: null, sprays: [] });
   ctx.save();
   drawGroups();
   $(`gn-${s.groups.length - 1}`).focus();
@@ -254,6 +279,7 @@ export async function showSetup(c) {
   $('welcome').hidden = Boolean(ctx.state.settings.location);
   $('geoErr').textContent = '';
   drawGroups();
+  showStationSetup(ctx);
   probe();
   await ensureMap();
 }

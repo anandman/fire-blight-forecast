@@ -3,8 +3,8 @@ import { validTimeZone } from './dates.js';
 const KEY = 'fbf.settings';
 
 const defaultGroups = () => [
-  { id: 'apples', name: 'Apples', crop: 'apple', firstBloom: null, petalFall: null },
-  { id: 'pears', name: 'Pears', crop: 'pear', firstBloom: null, petalFall: null },
+  { id: 'apples', name: 'Apples', crop: 'apple', firstBloom: null, petalFall: null, sprays: [] },
+  { id: 'pears', name: 'Pears', crop: 'pear', firstBloom: null, petalFall: null, sprays: [] },
 ];
 
 const defaults = () => ({
@@ -13,6 +13,7 @@ const defaults = () => ({
   groups: defaultGroups(),
   selectedGroupId: 'apples',
   overrides: {},
+  station: null,
 });
 
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -30,8 +31,59 @@ function sanitizeLocation(loc) {
   return out;
 }
 
+const isIsoDate = (x) => {
+  if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x)) return false;
+  const [y, m, d] = x.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) === x;
+};
+
+// Bad entries are dropped; a repeated date keeps the last one; the result is sorted by date.
+function sanitizeSprays(list) {
+  if (!Array.isArray(list)) return [];
+  const byDate = new Map();
+  for (const s of list) {
+    if (!isObject(s) || !isIsoDate(s.date)) continue;
+    if (typeof s.efficacy !== 'number' || !(s.efficacy > 0 && s.efficacy <= 100)) continue;
+    byDate.set(s.date, { date: s.date, efficacy: s.efficacy });
+  }
+  return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+// Extra string fields a source's listDevices returns and its fetchReadings needs (Netatmo's module ids and the
+// station's time zone, which Weather Underground also reads). Anything else on a stored device is dropped.
+const DEVICE_EXTRAS = ['outdoorId', 'rainId', 'timezone'];
+
+function sanitizeDevice(d) {
+  if (!isObject(d) || typeof d.id !== 'string' || typeof d.label !== 'string') return undefined;
+  const out = { id: d.id, label: d.label };
+  if (Number.isFinite(d.lat) && Number.isFinite(d.lon)) {
+    out.lat = d.lat;
+    out.lon = d.lon;
+  }
+  for (const k of DEVICE_EXTRAS) {
+    if (typeof d[k] !== 'string' || d[k] === '') continue;
+    if (k === 'timezone' && !validTimeZone(d[k])) continue;
+    out[k] = d[k];
+  }
+  return out;
+}
+
+// A malformed station is dropped whole (null): the page then runs on the weather service alone.
+function sanitizeStation(st) {
+  if (!isObject(st) || typeof st.source !== 'string' || st.source === '') return null;
+  if (!isObject(st.creds) || !Object.values(st.creds).every((v) => typeof v === 'string')) return null;
+  let device = null;
+  if (st.device != null) {
+    device = sanitizeDevice(st.device);
+    if (device === undefined) return null;
+  }
+  return { source: st.source, creds: { ...st.creds }, device };
+}
+
 function sanitize(parsed) {
-  const groups = Array.isArray(parsed.groups) ? parsed.groups.filter(isObject) : [];
+  const groups = Array.isArray(parsed.groups)
+    ? parsed.groups.filter(isObject).map((g) => ({ ...g, sprays: sanitizeSprays(g.sprays) }))
+    : [];
   const finalGroups = groups.length > 0 ? groups : defaultGroups();
   const selected = finalGroups.some((g) => g.id === parsed.selectedGroupId)
     ? parsed.selectedGroupId
@@ -42,6 +94,7 @@ function sanitize(parsed) {
     groups: finalGroups,
     selectedGroupId: selected,
     overrides: isObject(parsed.overrides) ? parsed.overrides : {},
+    station: sanitizeStation(parsed.station),
   };
 }
 
@@ -100,6 +153,23 @@ export function parseOverride(form = {}, service = {}) {
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   if (form.dew === true) value.dew = true;
   return { ok: true, value };
+}
+
+const SPRAY_DATE_ERROR = 'Pick the day you sprayed';
+const SPRAY_EFFICACY_ERROR = 'Enter a percentage more than 0, up to 100, or leave it blank for 100';
+
+export function parseSpray(form = {}) {
+  const errors = {};
+  const date = String(form.date ?? '').trim();
+  if (!isIsoDate(date)) errors.date = SPRAY_DATE_ERROR;
+  let efficacy = 100;
+  if (String(form.efficacy ?? '').trim() !== '') {
+    const n = num(form.efficacy);
+    if (n === null || !(n > 0 && n <= 100)) errors.efficacy = SPRAY_EFFICACY_ERROR;
+    else efficacy = n;
+  }
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return { ok: true, value: { date, efficacy } };
 }
 
 export function validateGroup(g) {

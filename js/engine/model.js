@@ -1,5 +1,9 @@
-// Blossom-blight model (docs/model-rules.md sections 1-4), verified against
+// Blossom-blight model (docs/model-rules.md sections 1-5), verified against
 // Turechek & Biggs 2015 (see tests/fixtures/turechek-biggs-2015.js).
+// A day may carry `heat` ({dd40, dd65, dd55}, e.g. measured by a station): it replaces the sine values for that day.
+// A day may carry `spray` (efficacy %, 0 < E <= 100); output days carry `sprayed`
+// (true when the model applied that day's spray: a sprayed day inside bloom, not a 24F kill day)
+// and, on those days, `eipBefore` (the day's EIP before the spray reduced it).
 import { singleSine, degreeHours, roundHalfEven, roundHalfEven1, DD40, DD65, DD55 } from './heat.js';
 
 export const RULES = {
@@ -15,14 +19,14 @@ export function predict(days, crop) {
   for (const d of days) {
     if (d.min > d.max) throw new RangeError('min temperature above max temperature');
   }
-  const dd40 = days.map((d) => singleSine(d.min, d.max, ...DD40));
-  const dd65 = days.map((d) => singleSine(d.min, d.max, ...DD65));
-  const dd55 = days.map((d) => singleSine(d.min, d.max, ...DD55));
+  const dd40 = days.map((d) => d.heat?.dd40 ?? singleSine(d.min, d.max, ...DD40));
+  const dd65 = days.map((d) => d.heat?.dd65 ?? singleSine(d.min, d.max, ...DD65));
+  const dd55 = days.map((d) => d.heat?.dd55 ?? singleSine(d.min, d.max, ...DD55));
   const out = days.map((d, i) => ({
     eip: 0, ch: null, ws: null, dd40: dd40[i], dh65: degreeHours(dd65[i]),
     flags: null, risk: null, bhwtr: '-',
     avg: roundHalfEven1((d.max + d.min) / 2),
-    cool: false, freeze: false, kill: false,
+    cool: false, freeze: false, kill: false, sprayed: false,
   }));
 
   let c = 0; // cool-day counter, never reset between days (2.7 quirk)
@@ -50,9 +54,20 @@ export function predict(days, crop) {
     }
     o.ws = ws;
     let clock = 0;
+    const sprayE = days[i].spray > 0 ? days[i].spray : 0;
     for (let j = ws; j <= i; j++) {
       clock += dd65[j];
       e = eipOf(clock);
+      if (j === i && sprayE) {
+        // Spray (section 5): reduce today's EIP and clock; the window restarts tomorrow.
+        // Section 5 names only the EIP; Table 2 (90%: CH65 456 -> 46) shows the clock is reduced too.
+        // The paper's spray-day DD40 (0) and DH65 (0 / 14) are display values; our daily dd40/dh65 stay the weather's.
+        o.eipBefore = e; // shown in the day detail: "EIP 230 -> 23"
+        clock = (clock * (100 - sprayE)) / 100;
+        e = roundHalfEven((e * (100 - sprayE)) / 100);
+        ws = Math.min(i + 1, n - 1);
+        o.sprayed = true;
+      }
       if (e >= RULES.NO_ADJUST_EIP) continue;
       c = days[j].max <= RULES.COOL_MAX ? c + 1 : 0;
       if (c === 1) {
@@ -73,6 +88,18 @@ export function predict(days, crop) {
     }
     o.eip = e;
     o.ch = degreeHours(clock);
+    // Spray carry (section 5): while the row just before the window start is an earlier spray day,
+    // that day's reduced EIP and DH are added as constants (Table 2: 90%, 4/26 = 73 + 23, 144 + 46 DH).
+    // Section 5 says the window restarts the day after the spray; Table 2 prints Win = the spray day
+    // while the carry lasts (4/26: 4/25). Same numbers: the spray day contributes only its residual
+    // (the paper also prints its DD40 as 0, so it never shortens the window). We report ws as Table 2 does.
+    // A day with no row before it has no spray (2.11).
+    const sd = ws - 1;
+    if (sd >= 0 && sd < i && out[sd].sprayed) {
+      o.eip += out[sd].eip;
+      o.ch += out[sd].ch;
+      o.ws = sd;
+    }
   }
 
   // BHWTR (section 3)
@@ -87,7 +114,8 @@ export function predict(days, crop) {
     const b = st === 'bloom';
     const h = o.eip >= RULES.HIGH_EIP;
     const t = o.avg >= RULES.INFECT_T;
-    const w = days[i].wet >= 0.01 || (i > 0 && days[i - 1].wet >= 0.1);
+    // A day with a spray entered counts as wet (3.4).
+    const w = days[i].wet >= 0.01 || (i > 0 && days[i - 1].wet >= 0.1) || days[i].spray > 0;
     const k = [b, h, w, t].filter(Boolean).length;
     o.flags = { b, h, w, t };
     o.risk = k > 3 ? 3 : k > 2 ? 2 : k > 1 ? 1 : 0;

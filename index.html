@@ -24,11 +24,16 @@
     <h2 id="t-today" class="sr">Today</h2>
     <div class="pick" role="group" aria-label="Bloom group" id="groupPick"></div>
     <div id="todayStatus"></div>
+    <div id="stationNote"></div>
     <div class="grid" id="todayGrid" hidden>
       <div id="todayCard"></div>
       <div>
         <h2 style="margin-top:0">Next days (forecast)</h2>
         <ul class="rows" id="nextRows"></ul>
+        <details class="earlier chartbox" id="chartBox">
+          <summary>Risk score this bloom</summary>
+          <div id="todayChart"></div>
+        </details>
         <details class="earlier" id="earlier" hidden>
           <summary id="earlierSum">Earlier this bloom</summary>
           <ul class="rows" id="earlierRows"></ul>
@@ -73,6 +78,9 @@
     <p class="note" style="margin-top:0">One for apples and one for pears is usually enough. Add another only for trees that bloom a week or more apart from the rest.</p>
     <div id="groups"></div>
     <div class="pick"><button class="btn" type="button" id="addGroup">Add a bloom group</button></div>
+    <h2>Weather station (optional)</h2>
+    <p class="note" style="margin-top:0">If you have your own weather station, the page can use its readings for past days. Without one, everything runs on the weather service as before.</p>
+    <div id="station"></div>
     <p><a class="btn main" href="#today" id="doneBtn">See today's rating</a></p>
   </section>
 
@@ -80,7 +88,10 @@
     <div class="back"><a class="btn" href="#today">‹ Back</a></div>
     <div id="dayCard"></div>
     <p class="msg look" id="dayLook" hidden></p>
-    <ul class="help" id="dayReasons" style="margin-top:12px"></ul>
+    <div id="dayReasons" style="margin-top:12px"></div>
+    <p class="note" id="daySource"></p>
+    <p class="note" id="dayMeasured" hidden></p>
+    <div id="dayStation"></div>
     <h2>Fix this day's weather</h2>
     <p class="note">Use your own thermometer or rain gauge if you have them. The forecast updates at once.</p>
     <form id="fixForm" novalidate>
@@ -90,8 +101,18 @@
         <div><label for="rn">Rain, inches <span class="src" id="rn-src">from weather service</span></label><input id="rn" inputmode="decimal" aria-describedby="rn-err"><span class="err" id="rn-err"></span></div>
       </div>
       <label class="chk"><input type="checkbox" id="dew"> Dew or fog on the blossoms this morning</label>
+      <p class="note" id="dewNote" hidden>Your station's leaf sensor read wet this day.</p>
       <div class="pick"><button class="btn main" type="submit">Save</button><button class="btn" type="button" id="undoBtn">Undo my changes</button></div>
       <p class="note" id="fixNote" role="status"></p>
+    </form>
+    <h2>Spray</h2>
+    <p class="note" id="sprayFor"></p>
+    <form id="sprayForm" novalidate>
+      <label class="chk"><input type="checkbox" id="sprayed"> <span id="sprayedText">I sprayed this day</span></label>
+      <label for="spE">How well it works, % <span class="src">optional; blank means 100</span></label>
+      <input id="spE" inputmode="decimal" aria-describedby="spE-err"><span class="err" id="spE-err"></span>
+      <div class="pick"><button class="btn main" type="submit">Save</button><button class="btn" type="button" id="sprayRemove">Remove</button></div>
+      <p class="note" id="sprayNote" role="status"></p>
     </form>
   </section>
 
@@ -108,9 +129,14 @@
     <p>All four together means infection is likely. Blossom blight shows up 1 to 4 weeks later; the page gives the date to look.</p>
     <h2>A guide, not a guarantee</h2>
     <p>This follows a fire blight model from the eastern US, published by Turechek and Biggs (2015). UC IPM says such models <a href="https://ipm.ucanr.edu/agriculture/pear/fire-blight/">"have not yet been adequately validated under California conditions"</a>, so each day also shows UC's own North Coast rule. UC also suggests a first bloom spray when the mean temperature reaches 62°F in March, 60°F in April or 58°F in May. For what to do, see <a href="https://ipm.ucanr.edu/home-and-landscape/fire-blight/">UC IPM's fire blight page</a> and follow product labels.</p>
+    <h2>The risk score chart</h2>
+    <p>"Risk score this bloom", under the next days, draws the number behind the second check (EIP): how far the bacteria have built up, as a percentage of the level that allows infection. At 100 there are enough to infect if the other checks are met; many growers spray before rain once it nears 200. A triangle marks a spray, a star an infection day, and the hatched part is forecast.</p>
+    <p>With a weather station, a dashed line shows the score measured from your station's readings through each day, rather than worked out from the day's high and low. Days without a full day of readings, and forecast days, follow the standard curve on that line. The rating always uses the standard score, as the published method does.</p>
+    <h2>Sprays</h2>
+    <p>If you spray, tap that day and tick "I sprayed this day". The ratings then follow the published program's spray rules: on the spray day the score drops by how well the spray works (100% unless you enter less), the count starts again the next day, and the spray day counts as wet. A spray before first bloom or after petal fall is kept but doesn't change blossom risk. You can enter a spray for a coming day too: it shows as "planned" until the day comes, so you can see how it would change the week. Sprays are kept per bloom group and listed in Setup. The page doesn't say whether to spray: see UC IPM and follow product labels.</p>
     <p class="cite"><cite>Turechek, W. W., and Biggs, A. R. 2015. Maryblyt v. 7.1 for Windows: An improved fire blight forecasting program for apples and pears. Plant Health Progress 16:16-22. <a href="https://doi.org/10.1094/PHP-RS-14-0046">doi:10.1094/PHP-RS-14-0046</a>.</cite></p>
     <p>Not affiliated with or endorsed by UC, CRFG or the authors of the published method.</p>
-    <p>Your location goes from this device straight to Open-Meteo; nothing goes to us. Map pictures come from OpenStreetMap. Everything you enter stays on this device.</p>
+    <p>Your location goes from this device straight to Open-Meteo; nothing goes to us. Map pictures come from OpenStreetMap. Everything you enter stays on this device. If you add a weather station, its keys stay on this device and go only to that company's own service (Ambient Weather, Ecowitt, WeatherFlow, Netatmo or Weather Underground); a station file you import stays on this device.</p>
   </section>
 </main>
 
