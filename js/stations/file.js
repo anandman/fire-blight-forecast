@@ -1,6 +1,6 @@
 // CSV file source: no network. The importer in Setup calls parseCsv, then fromMapping once the member has picked columns.
 import { StationError, incrementFromTotal } from './errors.js';
-import { localDate, localDayStart } from './days.js';
+import { localDate, localWallToUtc } from './days.js';
 
 export function parseCsv(text) {
   const src = String(text).replace(/^﻿/, '');
@@ -35,7 +35,7 @@ export function parseCsv(text) {
 const pad = (n) => String(n).padStart(2, '0');
 
 // Text -> UTC ms. Text with a zone (Z or +hh:mm) is absolute; anything else is wall-clock time in `timeZone`.
-// Wall time is added to local midnight, so a time after the switch on a daylight-saving day is an hour off.
+// Daylight saving: a repeated fall-back hour resolves to its first occurrence; a nonexistent spring-forward time (02:30) resolves forward by the gap (03:30).
 export function parseTime(text, timeZone) {
   const s = String(text ?? '').trim();
   if (/(Z|[+-]\d\d:?\d\d)$/i.test(s) && /\d{4}-\d\d-\d\dT/.test(s)) {
@@ -53,8 +53,7 @@ export function parseTime(text, timeZone) {
   h = Number(h ?? 0);
   if (ap) h = (h % 12) + (/p/i.test(ap) ? 12 : 0);
   if (h > 23 || Number(mi ?? 0) > 59) return null;
-  const day = `${y}-${pad(mo)}-${pad(d)}`;
-  return localDayStart(day, timeZone) + ((h * 60 + Number(mi ?? 0)) * 60 + Number(sec ?? 0)) * 1000;
+  return localWallToUtc(`${y}-${pad(mo)}-${pad(d)}`, h, Number(mi ?? 0), Number(sec ?? 0), timeZone);
 }
 
 const toNum = (s) => {

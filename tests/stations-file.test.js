@@ -67,3 +67,21 @@ test('sorted by time', () => {
   const out = fromMapping(rows, { time: 'when', temp: 't', tempUnit: 'F' }, LA);
   assert.deepEqual(out.map((r) => r.tempF), [1, 2]);
 });
+
+test('DST: spring-forward day 2026-03-08 keeps times after the switch right', () => {
+  const { rows } = parseCsv('when,t\n2026-03-08 01:55,50\n2026-03-08 02:30,51\n2026-03-08 03:05,52\n2026-03-08 12:00,53\n');
+  const out = fromMapping(rows, { time: 'when', temp: 't', tempUnit: 'F' }, LA);
+  assert.equal(out[0].t, Date.UTC(2026, 2, 8, 9, 55)); // PST, UTC-8
+  assert.equal(out[1].t, Date.UTC(2026, 2, 8, 10, 5)); // 03:05 PDT, UTC-7
+  assert.equal(out[2].t, Date.UTC(2026, 2, 8, 10, 30)); // nonexistent 02:30 -> 03:30 PDT (rows are sorted by time)
+  assert.equal(out[3].t, Date.UTC(2026, 2, 8, 19));
+});
+
+test('DST: fall-back day 2026-11-01, repeated hour is the first occurrence', () => {
+  const { rows } = parseCsv('when,t\n2026-11-01 00:30,50\n2026-11-01 01:30,51\n2026-11-01 02:30,52\n2026-11-01 12:00,53\n');
+  const out = fromMapping(rows, { time: 'when', temp: 't', tempUnit: 'F' }, LA);
+  assert.equal(out[0].t, Date.UTC(2026, 10, 1, 7, 30)); // PDT
+  assert.equal(out[1].t, Date.UTC(2026, 10, 1, 8, 30)); // first 01:30 (PDT), not 09:30Z
+  assert.equal(out[2].t, Date.UTC(2026, 10, 1, 10, 30)); // PST
+  assert.equal(out[3].t, Date.UTC(2026, 10, 1, 20));
+});

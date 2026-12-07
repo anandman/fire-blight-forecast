@@ -45,6 +45,19 @@ export function localDayStart(iso, timeZone) {
   return guess;
 }
 
+// UTC ms of a wall-clock time (YYYY-MM-DD plus h:m:s) in the zone, DST-aware.
+// Fall-back: the repeated hour resolves to its first occurrence (the earlier instant).
+// Spring-forward: a time inside the skipped hour resolves forward by the gap (02:30 becomes 03:30).
+export function localWallToUtc(iso, h, m, s, timeZone) {
+  const [y, mo, d] = iso.split('-').map(Number);
+  const wall = Date.UTC(y, mo - 1, d, h, m, s);
+  const before = offsetAt(wall - 86400000, timeZone);
+  const after = offsetAt(wall + 86400000, timeZone);
+  const valid = [...new Set([before, after])].map((o) => wall - o).filter((t) => wall - t === offsetAt(t, timeZone));
+  if (valid.length) return Math.min(...valid);
+  return wall - before;
+}
+
 function nextDate(iso) {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);

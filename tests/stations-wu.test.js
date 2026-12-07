@@ -13,10 +13,11 @@ const D2 = D1 + 86400;
 function rig(responses) {
   const urls = [];
   const progress = [];
+  const sleeps = [];
   const q = [...responses];
   return {
-    urls, progress,
-    deps: { fetchFn: async (u) => { urls.push(String(u)); const r = q.shift(); if (r instanceof Error) throw r; return r; }, sleep: async () => {}, onProgress: (d, t) => progress.push([d, t]), timeZone: LA, now: Date.UTC(2026, 11, 7) },
+    urls, progress, sleeps,
+    deps: { fetchFn: async (u) => { urls.push(String(u)); const r = q.shift(); if (r instanceof Error) throw r; return r; }, sleep: async (ms) => { sleeps.push(ms); }, onProgress: (d, t) => progress.push([d, t]), timeZone: LA, now: Date.UTC(2026, 11, 7) },
   };
 }
 
@@ -51,7 +52,7 @@ test('404 for a day means no data, skipped; 401 and 429 are errors', async () =>
   const { readings } = await wu.fetchReadings(creds, { id: 'x' }, D1 * 1000, (D2 + 60) * 1000, a.deps);
   assert.equal(readings.length, 1);
   await assert.rejects(wu.fetchReadings(creds, { id: 'x' }, D1 * 1000, D1 * 1000 + 1, rig([json({}, 401)]).deps), { message: 'The keys were not accepted' });
-  await assert.rejects(wu.fetchReadings(creds, { id: 'x' }, D1 * 1000, D1 * 1000 + 1, rig([json({}, 429)]).deps), { message: 'Too many requests; try again in a minute' });
+  await assert.rejects(wu.fetchReadings(creds, { id: 'x' }, D1 * 1000, D1 * 1000 + 1, rig([json({}, 429), json({}, 429)]).deps), { message: 'Too many requests; try again in a minute' });
   await assert.rejects(wu.fetchReadings(creds, { id: 'x' }, D1 * 1000, D1 * 1000 + 1, rig([new TypeError('x')]).deps), { message: "Couldn't reach the station service" });
 });
 
@@ -74,4 +75,30 @@ test('last 24 h uses the rapid observations endpoint', async () => {
   assert.equal(urls[0], 'https://api.weather.com/v2/pws/observations/all/1day?stationId=KCASEBAS99&format=json&units=e&apiKey=k%2Fey');
   assert.deepEqual(readings.map((r) => r.rainIn), [0, 0.02]);
   assert.equal(readings[1].tempF, 61);
+});
+
+test('hourly calls are paced 2 s apart', async () => {
+  const { sleeps, deps } = rig([json(wuHourly(D1, [[50, 51, 49, 0]])), json(wuHourly(D2, [[50, 51, 49, 0]])), json(wuHourly(D2 + 86400, [[50, 51, 49, 0]]))]);
+  await wu.fetchReadings(creds, { id: 'x' }, D1 * 1000, (D2 + 86400 + 60) * 1000, deps);
+  assert.deepEqual(sleeps, [2000, 2000]);
+});
+
+test('429 waits 60 s and retries that day once', async () => {
+  const { urls, sleeps, deps } = rig([json({}, 429), json(wuHourly(D1, [[50, 51, 49, 0]]))]);
+  const { readings } = await wu.fetchReadings(creds, { id: 'x' }, D1 * 1000, D1 * 1000 + 1, deps);
+  assert.deepEqual(sleeps, [60000]);
+  assert.equal(urls.length, 2);
+  assert.equal(urls[0], urls[1]);
+  assert.equal(readings.length, 1);
+});
+
+test('a second 429 fails with the rate message', async () => {
+  const { sleeps, deps } = rig([json({}, 429), json({}, 429)]);
+  await assert.rejects(wu.fetchReadings(creds, { id: 'x' }, D1 * 1000, D1 * 1000 + 1, deps), { message: 'Too many requests; try again in a minute' });
+  assert.deepEqual(sleeps, [60000]);
+});
+
+test('every day empty (wrong station ID) is an error', async () => {
+  const { deps } = rig([json({}, 404), json({}, 404)]);
+  await assert.rejects(wu.fetchReadings(creds, { id: 'x' }, D1 * 1000, (D2 + 60) * 1000, deps), { name: 'StationError', message: 'No data for that station ID' });
 });
