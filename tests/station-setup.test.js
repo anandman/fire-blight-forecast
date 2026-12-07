@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stationWarning, distanceKm } from '../js/ui/station-setup.js';
+import { stationWarning, distanceKm, clearStationCache } from '../js/ui/station-setup.js';
 
 const loc = { lat: 38.4, lon: -122.8 };
 
@@ -19,4 +19,21 @@ test('stationWarning is null within 2 km, when coordinates are missing, or with 
 test('stationWarning names the distance above 2 km', () => {
   const w = stationWarning(loc, { id: 'a', label: 'A', lat: 38.4270, lon: -122.8 }); // ~3 km
   assert.equal(w, 'Your station is 3 km from your pin. Ratings use the station for past days and the pin for the forecast.');
+});
+
+function fakeStorage(obj) {
+  return {
+    get length() { return Object.keys(obj).length; },
+    key: (i) => Object.keys(obj)[i] ?? null,
+    removeItem: (k) => { delete obj[k]; },
+  };
+}
+
+test('clearStationCache removes only that source\'s day caches', () => {
+  const data = { 'fbf.station.ambient.A': '{}', 'fbf.station.ambient.B': '{}', 'fbf.station.file.file': '{}', 'fbf.settings': '{}' };
+  clearStationCache({ source: 'ambient' }, fakeStorage(data));
+  assert.deepEqual(Object.keys(data).sort(), ['fbf.settings', 'fbf.station.file.file']);
+  clearStationCache(null, fakeStorage(data));
+  clearStationCache({ source: 'file' }, fakeStorage(data));
+  assert.deepEqual(Object.keys(data), ['fbf.settings']);
 });

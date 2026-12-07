@@ -1,7 +1,7 @@
 // Setup: the optional weather station. Pick a source, paste your own keys, test, pick a device; or import a CSV file.
 import { SOURCES, getSource } from '../stations/index.js';
 import { parseCsv, fromMapping } from '../stations/file.js';
-import { toDays } from '../stations/days.js';
+import { toDays, GOOD_COVERAGE } from '../stations/days.js';
 import { cacheFileImport } from '../stations/load.js';
 import { distKm } from './setup.js';
 import { esc } from './render.js';
@@ -41,12 +41,15 @@ let csvMsg = '';
 const station = () => ctx.state.settings.station;
 const tz = () => ctx.state.settings.location?.timezone || DEFAULT_TZ;
 
-function clearCache(st) {
+// Remove every saved reading set of a station's source (all its devices). `storage` defaults to localStorage.
+export function clearStationCache(st, storage) {
+  if (!st) return;
   const prefix = `fbf.station.${st.source}.`;
   try {
+    const store = storage ?? localStorage;
     const keys = [];
-    for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
-    keys.filter((k) => k && k.startsWith(prefix)).forEach((k) => localStorage.removeItem(k));
+    for (let i = 0; i < store.length; i++) keys.push(store.key(i));
+    keys.filter((k) => k && k.startsWith(prefix)).forEach((k) => store.removeItem(k));
   } catch { /* storage blocked: nothing to remove */ }
 }
 
@@ -55,7 +58,7 @@ function fieldHtml(f, creds) {
   return `<div><label for="${id}">${esc(f.label)}</label><input id="${id}" data-key="${esc(f.key)}" type="${f.secret ? 'password' : 'text'}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(creds[f.key] ?? '')}" aria-describedby="${id}-h"><span class="src" id="${id}-h">${esc(f.help)}</span></div>`;
 }
 
-const opt = (v, label, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${label}</option>`;
+const opt = (v, label, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
 
 function guess(columns, re) {
   return columns.find((c) => re.test(c)) ?? '';
@@ -66,7 +69,7 @@ function fileHtml(st) {
   let form = '';
   if (csv) {
     const cols = csv.columns;
-    const colSel = (id, label, g, optional) => `<div><label for="${id}">${label}</label><select id="${id}">${optional ? '<option value="">None</option>' : ''}${cols.map((c) => opt(esc(c), esc(c), g)).join('')}</select></div>`;
+    const colSel = (id, label, g, optional) => `<div><label for="${id}">${label}</label><select id="${id}">${optional ? '<option value="">None</option>' : ''}${cols.map((c) => opt(c, c, g)).join('')}</select></div>`;
     form = `<form id="csvForm" novalidate>
   <p class="note">${csv.rows.length} rows found in ${esc(csv.name)}. Tell the page which column is which.</p>
   ${colSel('cm-time', 'Date and time column', guess(cols, /time|date/i))}
@@ -123,6 +126,7 @@ ${st ? '<div class="pick"><button class="btn" type="button" id="stForget">Forget
 function chooseSource(id) {
   const st = station();
   if (st?.source === id) return;
+  clearStationCache(st);
   devices = []; status = ''; error = ''; csv = null; csvMsg = '';
   ctx.state.settings.station = { source: id, creds: {}, device: null };
   ctx.save();
@@ -160,6 +164,7 @@ function pickDevice(i) {
   const d = devices[i];
   if (!d) return;
   const st = station();
+  if (st.device && st.device.id !== d.id) clearStationCache(st);
   const dev = { id: d.id, label: d.label };
   if (Number.isFinite(d.lat) && Number.isFinite(d.lon)) { dev.lat = d.lat; dev.lon = d.lon; }
   st.device = dev;
@@ -171,7 +176,7 @@ function pickDevice(i) {
 function forget() {
   const st = station();
   if (!window.confirm('Forget this station? Its keys and saved readings are removed from this device.')) return;
-  clearCache(st);
+  clearStationCache(st);
   ctx.state.settings.station = null;
   devices = []; status = ''; error = ''; csv = null; csvMsg = '';
   ctx.save();
@@ -198,20 +203,21 @@ function importCsv(e) {
   const v = (id) => $(id).value;
   const map = { time: v('cm-time'), temp: v('cm-temp'), tempUnit: v('cm-tempUnit'), rain: v('cm-rain') || null, rainUnit: v('cm-rainUnit'), rainKind: v('cm-rainKind'), leafWet: v('cm-leaf') || null };
   const readings = fromMapping(csv.rows, map, tz());
-  const days = toDays(readings, tz());
-  if (days.size === 0) {
+  const days = [...toDays(readings, tz()).values()].filter((d) => d.coverage >= GOOD_COVERAGE);
+  if (days.length === 0) {
     csvMsg = '';
     error = 'No usable days found. Check that the date and temperature columns are the right ones.';
     draw();
     return;
   }
   const st = { source: 'file', creds: {}, device: { id: 'file', label: csv.name } };
+  clearStationCache(station()); // a new file replaces the old one, and any other station's readings
   cacheFileImport(st, readings, tz());
   ctx.state.settings.station = st;
   ctx.save();
   ctx.onChange();
   error = '';
-  csvMsg = `Imported ${days.size} ${days.size === 1 ? 'day' : 'days'} from ${csv.name}.`;
+  csvMsg = `Imported ${days.length} ${days.length === 1 ? 'day' : 'days'} from ${csv.name}.`;
   csv = null;
   draw();
 }
