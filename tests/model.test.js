@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { predict } from '../js/engine/model.js';
+import { singleSine, DD40, DD65, DD55 } from '../js/engine/heat.js';
 import { T1, T2, T2_SPRAY_100, T2_SPRAY_90 } from './fixtures/turechek-biggs-2015.js';
 
 const bloom = (max, min, wet = 0) => ({ max, min, wet, stage: 'bloom' });
@@ -153,4 +154,36 @@ test('spray on the first row (2.11)', () => {
   const { days } = predict([{ ...bloom(80, 60), spray: 100 }, bloom(80, 60)], 'apple');
   assert.equal(days[0].eip, 0);
   assert.equal(days[1].eip, predict([bloom(80, 60)], 'apple').days[0].eip); // own heat only, zero carry
+});
+
+const sineHeat = (d) => ({
+  dd40: singleSine(d.min, d.max, ...DD40),
+  dd65: singleSine(d.min, d.max, ...DD65),
+  dd55: singleSine(d.min, d.max, ...DD55),
+});
+
+test('heat equal to the sine values changes nothing', () => {
+  const days = T1[3].map((r) => bloom(r.max, r.min, r.wet));
+  const withHeat = days.map((d) => ({ ...d, heat: sineHeat(d) }));
+  assert.deepEqual(predict(withHeat, 'apple'), predict(days, 'apple'));
+});
+
+test('heat overrides the sine', () => {
+  const day = { ...bloom(70, 50), heat: { dd40: 30, dd65: 10, dd55: 20 } };
+  const { days } = predict([day], 'apple');
+  assert.equal(days[0].dh65, 240);
+  assert.equal(days[0].eip, 121);
+  assert.equal(days[0].dd40, 30);
+});
+
+test('mixed days: days without heat use the sine', () => {
+  const days = T1[3].map((r) => bloom(r.max, r.min, r.wet));
+  const mixed = days.map((d, i) => (i % 2 ? { ...d, heat: sineHeat(d) } : d));
+  assert.deepEqual(predict(mixed, 'apple'), predict(days, 'apple'));
+  const over = days.map((d, i) => (i === 1 ? { ...d, heat: { dd40: 0, dd65: 0, dd55: 0 } } : d));
+  const a = predict(over, 'apple').days;
+  const b = predict(days, 'apple').days;
+  assert.equal(a[1].dh65, 0);
+  assert.equal(a[0].dh65, b[0].dh65);
+  assert.equal(a[2].dh65, b[2].dh65);
 });

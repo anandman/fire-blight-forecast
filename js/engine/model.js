@@ -1,5 +1,6 @@
 // Blossom-blight model (docs/model-rules.md sections 1-5), verified against
 // Turechek & Biggs 2015 (see tests/fixtures/turechek-biggs-2015.js).
+// A day may carry `heat` ({dd40, dd65, dd55}, e.g. measured by a station): it replaces the sine values for that day.
 // A day may carry `spray` (efficacy %, 0 < E <= 100); output days carry `sprayed`
 // (true when the model applied that day's spray: a sprayed day inside bloom, not a 24F kill day).
 import { singleSine, degreeHours, roundHalfEven, roundHalfEven1, DD40, DD65, DD55 } from './heat.js';
@@ -17,9 +18,9 @@ export function predict(days, crop) {
   for (const d of days) {
     if (d.min > d.max) throw new RangeError('min temperature above max temperature');
   }
-  const dd40 = days.map((d) => singleSine(d.min, d.max, ...DD40));
-  const dd65 = days.map((d) => singleSine(d.min, d.max, ...DD65));
-  const dd55 = days.map((d) => singleSine(d.min, d.max, ...DD55));
+  const dd40 = days.map((d) => d.heat?.dd40 ?? singleSine(d.min, d.max, ...DD40));
+  const dd65 = days.map((d) => d.heat?.dd65 ?? singleSine(d.min, d.max, ...DD65));
+  const dd55 = days.map((d) => d.heat?.dd55 ?? singleSine(d.min, d.max, ...DD55));
   const out = days.map((d, i) => ({
     eip: 0, ch: null, ws: null, dd40: dd40[i], dh65: degreeHours(dd65[i]),
     flags: null, risk: null, bhwtr: '-',
