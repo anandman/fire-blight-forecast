@@ -1,14 +1,17 @@
 // The page: hash router, Today and Day views. Setup lives in ui/setup.js, Past years in ui/season-view.js.
-import { loadSettings, saveSettings, parseOverride } from './store.js';
+import { loadSettings, saveSettings, parseOverride, parseSpray } from './store.js';
 import { fetchWeather, weatherUrl, WeatherError } from './weather.js';
 import { buildSeason, weatherRange, seasonState, earlierDays } from './season.js';
 import { todayIn, formatDay, validTimeZone } from './dates.js';
-import { esc, card, row, legend, watch, whereLine, symptomLine } from './ui/render.js';
+import { esc, card, row, legend, watch, whereLine, symptomLine, reasonsHtml, sourceLine, measuredLine, stationNote } from './ui/render.js';
+import { eipChart } from './ui/chart.js';
+import { loadStationDays } from './stations/load.js';
 import { showSetup } from './ui/setup.js';
 import { showSeason } from './ui/season-view.js';
 
 const DEFAULT_TZ = 'America/Los_Angeles';
 const MEMO_MS = 30 * 60 * 1000;
+const WEATHER_FAIL = "Couldn't get the weather just now";
 const SAVE_FAIL = "Couldn't save on this device; changes last until you close the page.";
 const $ = (id) => document.getElementById(id);
 const FIELDS = { max: 'mx', min: 'mn', rain: 'rn' }; // override field -> input id
@@ -16,6 +19,8 @@ const FIELDS = { max: 'mx', min: 'mn', rain: 'rn' }; // override field -> input 
 const state = {
   settings: loadSettings(),
   memo: new Map(), // weather URL -> { at, promise }
+  stationMemo: new Map(), // station + range -> { at, promise }
+  onStationProgress: null, // the current render's "Reading your station… N of M"
 };
 
 // Reading sessionStorage itself can throw (storage blocked), so resolve it here and hand fetchWeather null instead.
@@ -74,8 +79,38 @@ async function probeWeather() {
   return getWeather({ lat: loc.lat, lon: loc.lon, ...range, today });
 }
 
-// Everything Today and Day need: status, or the built season.
-async function loadSeason() {
+// The station's days for a range, read once per half hour (finished days are also cached on the device).
+// Resolves to { days: Map|null, note: null | {kind:'setup'} | {kind:'error', message} }; never rejects.
+async function getStation(range, today) {
+  const st = state.settings.station;
+  if (!st) return { days: null, note: null };
+  if (!st.device) return { days: null, note: { kind: 'setup' } };
+  const key = `${st.source}|${st.device.id}|${range.start}|${range.end}|${today}`;
+  const hit = state.stationMemo.get(key);
+  if (hit && Date.now() - hit.at < MEMO_MS) return hit.promise;
+  const promise = loadStationDays({ station: st, ...range, today, timeZone: zone() }, {
+    fetchFn: (...a) => fetch(...a),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    onProgress: (done, total) => state.onStationProgress?.(done, total),
+    // Netatmo hands back a new refresh token on every refresh: keep it, or the next visit fails.
+    saveCreds: (creds) => {
+      if (state.settings.station !== st) return;
+      st.creds = { ...creds };
+      save();
+    },
+  }).catch(() => ({ days: new Map(), error: "Couldn't reach the station service" }))
+    .then(({ days, error }) => ({ days, note: error ? { kind: 'error', message: error } : null }));
+  state.stationMemo.set(key, { at: Date.now(), promise });
+  // A failure is not kept, so the next render tries again (keys fixed in Setup take effect at once).
+  promise.then((r) => { if (r.note && state.stationMemo.get(key)?.promise === promise) state.stationMemo.delete(key); });
+  return promise;
+}
+
+// Station days to hand to the model: only when some day has readings, so a station that can't be read changes nothing.
+const usable = (days) => (days && [...days.values()].some((d) => d.n > 0) ? days : undefined);
+
+// Everything Today and Day need: status, or the built season. onStatus(text) shows loading progress.
+async function loadSeason(onStatus) {
   const loc = state.settings.location;
   const g = currentGroup();
   if (!loc) return { kind: 'no-location', g };
@@ -94,10 +129,26 @@ async function loadSeason() {
       if (st2 !== 'ok') return { kind: st2, g };
       w = await getWeather(params());
     }
-    const season = buildSeason({ weather: w.days, group: g, overrides: state.settings.overrides, today });
-    return { kind: 'ok', g, w, season, today };
+    state.onStationProgress = onStatus ? (done, total) => onStatus(`Reading your station… ${done} of ${total}`) : null;
+    const stn = await getStation(weatherRange(g, today), today);
+    let station = usable(stn.days);
+    let note = stn.note;
+    const build = () => buildSeason({ weather: w.days, group: g, overrides: state.settings.overrides, today, station });
+    let season;
+    try {
+      season = build();
+    } catch (e) {
+      // A low the member entered can sit above the station's high (overrides were checked against the service):
+      // rate from the weather service instead of failing the page.
+      if (!(e instanceof RangeError) || !station) throw e;
+      station = undefined;
+      note = { kind: 'clash' };
+      season = build();
+    }
+    return { kind: 'ok', g, w, season, today, station, stationNote: note };
   } catch (e) {
-    return { kind: 'error', g, message: e.message || "Couldn't get the weather just now" };
+    // A weather failure says so; anything else (a model RangeError from impossible numbers) gets the same plain line.
+    return { kind: 'error', g, message: (e instanceof WeatherError && e.message) || WEATHER_FAIL };
   }
 }
 
@@ -162,15 +213,19 @@ function statusHtml(r) {
 let token = 0;
 let lastShown = '';
 
+let chartOpenSet = false;
+
 async function renderToday(my) {
   drawGroupPick();
   $('todayGrid').hidden = true;
   staleLine(null);
+  $('stationNote').innerHTML = '';
   $('todayStatus').innerHTML = state.settings.location ? '<p class="msg">Getting the weather…</p>' : '';
-  const r = await loadSeason();
+  const r = await loadSeason((text) => { if (my === token) $('todayStatus').innerHTML = `<p class="msg">${esc(text)}</p>`; });
   if (my !== token) return;
   $('todayStatus').innerHTML = statusHtml(r);
   if (r.kind !== 'ok') return;
+  $('stationNote').innerHTML = stationNote(r.stationNote);
   const { season, today, w } = r;
   const todayDay = season.days.find((d) => d.date === today);
   if (!todayDay) {
@@ -187,64 +242,103 @@ async function renderToday(my) {
   $('earlierSum').textContent = `Earlier this bloom (${earlier.length} day${earlier.length === 1 ? '' : 's'})`;
   $('earlierRows').innerHTML = earlier.map((d, i) => row(d, i)).join('');
   $('watch').innerHTML = watch(season.infections, today, season.lastDataDate);
+  $('todayChart').innerHTML = eipChart(season.series, { measured: Boolean(r.station) });
+  // Closed on phones, open on wider screens; after the first time, the member's choice stays.
+  if (!chartOpenSet) {
+    chartOpenSet = true;
+    $('chartBox').open = window.matchMedia('(min-width:600px)').matches;
+  }
   $('todayGrid').hidden = false;
   staleLine(w);
 }
 
 let flash = '';
+let sprayFlash = '';
+
+// The day's weather before the member's own corrections (station or service): what the form compares and validates
+// against. Built from the same inputs without overrides, so today's station-plus-forecast mix matches the page.
+function baseDay(r, date) {
+  try {
+    const plain = buildSeason({ weather: r.w.days, group: r.g, overrides: {}, today: r.today, station: r.station });
+    return plain.days.find((d) => d.date === date) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 async function renderDay(my, date) {
   $('dayCard').innerHTML = '<p class="msg">Getting the weather…</p>';
   $('dayReasons').innerHTML = '';
   $('dayLook').hidden = true;
-  const r = await loadSeason();
+  $('dayStation').innerHTML = '';
+  const r = await loadSeason((text) => { if (my === token) $('dayCard').innerHTML = `<p class="msg">${esc(text)}</p>`; });
   if (my !== token) return;
   const day = r.kind === 'ok' && r.season.days.find((d) => d.date === date);
   if (!day) { location.replace('#today'); return; }
   $('dayCard').innerHTML = card(day, { link: false });
-  $('dayReasons').innerHTML = day.reasons
-    ? day.reasons.map((txt, i) => {
-      const ok = day.checks[i];
-      return `<li class="${ok ? 'yes' : 'no'}"><span class="mk" aria-hidden="true">${ok ? '✓' : '✕'}</span><span>${esc(txt)}</span></li>`;
-    }).join('')
-    : '';
-  $('dayReasons').hidden = !day.reasons;
+  $('dayReasons').innerHTML = reasonsHtml(day);
   const inf = r.season.infections.find((x) => x.date === date);
   $('dayLook').textContent = inf ? symptomLine(inf, r.season.lastDataDate ?? r.today) : '';
   $('dayLook').hidden = !inf;
+  $('daySource').textContent = sourceLine(day);
+  $('dayMeasured').textContent = measuredLine(day);
+  $('dayMeasured').hidden = !$('dayMeasured').textContent;
+  $('dayStation').innerHTML = stationNote(r.stationNote);
 
-  const service = r.w.days.find((d) => d.date === date) ?? {};
+  const plain = baseDay(r, date);
+  const base = plain?.weather ?? r.w.days.find((d) => d.date === date) ?? {};
+  const fromStation = plain?.source === 'station';
+  const st = r.station?.get(date);
   const form = $('fixForm');
   form.dataset.date = date;
+  form.dataset.from = fromStation ? 'station' : 'service';
   for (const [k, id] of Object.entries(FIELDS)) {
     const own = day.weather.own[k];
     const v = day.weather[k];
     $(id).value = v == null ? '' : String(v);
-    $(id).dataset.service = service[k] == null ? '' : String(service[k]);
+    $(id).dataset.base = base[k] == null ? '' : String(base[k]);
     $(id).dataset.own = own ? '1' : '';
     $(id).removeAttribute('aria-invalid');
     $(`${id}-err`).textContent = '';
-    $(`${id}-src`).textContent = own ? 'your reading' : 'from weather service';
+    $(`${id}-src`).textContent = own ? 'your reading'
+      : fromStation && st && st[k] != null ? 'from your station' : 'from weather service';
   }
-  $('dew').checked = day.weather.dew === true;
+  // Only the member's own dew is theirs to tick; the station's leaf sensor is shown, not stored as theirs.
+  $('dew').checked = state.settings.overrides[date]?.dew === true;
+  $('dewNote').hidden = !(fromStation && base.dew === true);
   $('undoBtn').disabled = !state.settings.overrides[date];
   $('fixNote').textContent = flash;
   flash = '';
+
+  const sprays = r.g.sprays ?? [];
+  const spray = sprays.find((x) => x.date === date);
+  const future = date > r.today;
+  $('sprayForm').dataset.date = date;
+  $('sprayFor').textContent = `Saved for your ${String(r.g.name).toLowerCase()} only.`;
+  $('sprayedText').textContent = future ? 'I plan to spray this day' : 'I sprayed this day';
+  $('sprayed').checked = Boolean(spray);
+  $('spE').value = spray && spray.efficacy !== 100 ? String(spray.efficacy) : '';
+  $('spE').removeAttribute('aria-invalid');
+  $('spE-err').textContent = '';
+  $('sprayRemove').disabled = !spray;
+  $('sprayNote').textContent = sprayFlash;
+  sprayFlash = '';
 }
 
 function onFixSubmit(e) {
   e.preventDefault();
   const date = e.currentTarget.dataset.date;
   const form = { dew: $('dew').checked };
-  const service = {};
+  const base = {};
   for (const [k, id] of Object.entries(FIELDS)) {
     const el = $(id);
     const text = el.value.trim();
-    service[k] = el.dataset.service;
-    // An untouched service value is not the member's reading: leave it out of the override.
-    form[k] = !el.dataset.own && text === el.dataset.service ? '' : text;
+    base[k] = el.dataset.base;
+    // An untouched station or service value is not the member's reading: leave it out of the override.
+    form[k] = !el.dataset.own && text === el.dataset.base ? '' : text;
   }
-  const res = parseOverride(form, service);
+  // Checked against the day's own numbers (station or service), so a low above the high never reaches the model.
+  const res = parseOverride(form, base);
   for (const [k, id] of Object.entries(FIELDS)) {
     const msg = res.ok ? '' : res.errors[k] ?? '';
     $(`${id}-err`).textContent = msg;
@@ -266,7 +360,41 @@ function onUndo() {
   const date = $('fixForm').dataset.date;
   delete state.settings.overrides[date];
   save();
-  flash = "Back to the weather service's numbers.";
+  flash = $('fixForm').dataset.from === 'station' ? "Back to your station's numbers." : "Back to the weather service's numbers.";
+  render();
+}
+
+// One spray per date per bloom group, kept in date order.
+function setSpray(date, value) {
+  const g = currentGroup();
+  const rest = (g.sprays ?? []).filter((x) => x.date !== date);
+  g.sprays = value ? [...rest, value].sort((a, b) => (a.date < b.date ? -1 : 1)) : rest;
+  save();
+}
+
+function onSpraySubmit(e) {
+  e.preventDefault();
+  const date = e.currentTarget.dataset.date;
+  if (!$('sprayed').checked) {
+    const had = (currentGroup().sprays ?? []).some((x) => x.date === date);
+    if (had) { setSpray(date, null); sprayFlash = 'Spray removed.'; render(); } else {
+      $('sprayNote').textContent = 'Tick the box first.';
+    }
+    return;
+  }
+  const res = parseSpray({ date, efficacy: $('spE').value });
+  const msg = res.ok ? '' : res.errors.efficacy ?? res.errors.date ?? '';
+  $('spE-err').textContent = msg;
+  if (msg) { $('spE').setAttribute('aria-invalid', 'true'); $('spE').focus(); return; }
+  $('spE').removeAttribute('aria-invalid');
+  setSpray(date, res.value);
+  sprayFlash = date > getToday() ? 'Saved as a planned spray. The ratings now include it.' : 'Saved. The ratings now include this spray.';
+  render();
+}
+
+function onSprayRemove() {
+  setSpray($('sprayForm').dataset.date, null);
+  sprayFlash = 'Spray removed.';
   render();
 }
 
@@ -279,7 +407,7 @@ async function render() {
   if (key !== lastShown) { window.scrollTo(0, 0); lastShown = key; }
   if (r.view === 'today') await renderToday(my);
   else if (r.view === 'day') await renderDay(my, r.date);
-  else if (r.view === 'season') showSeason({ state, getToday, zone, getWeather });
+  else if (r.view === 'season') showSeason({ state, getToday, zone, getWeather, getStation });
   else if (r.view === 'setup') await showSetup(setupCtx);
 }
 
@@ -288,7 +416,8 @@ const setupCtx = {
   save,
   getToday,
   probeWeather,
-  onChange: drawHeader,
+  // Any Setup change (a new station, device or imported file) reads the station afresh.
+  onChange: () => { state.stationMemo.clear(); drawHeader(); },
 };
 
 function init() {
@@ -311,6 +440,8 @@ function init() {
   });
   $('fixForm').addEventListener('submit', onFixSubmit);
   $('undoBtn').addEventListener('click', onUndo);
+  $('sprayForm').addEventListener('submit', onSpraySubmit);
+  $('sprayRemove').addEventListener('click', onSprayRemove);
   window.addEventListener('hashchange', render);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && route().view === 'today') render();
