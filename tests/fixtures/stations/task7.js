@@ -1,7 +1,9 @@
 // Synthetic responses written from each vendor's docs; not recorded from real accounts.
 // Tempest: https://apidocs.tempestwx.com/reference/getobservationsbydeviceid ; obs_st order https://weatherflow.github.io/Tempest/api/
 // Ecowitt: https://doc.ecowitt.net/ (API v3 device history)
-// Netatmo: https://dev.netatmo.com/apidocumentation/weather (getstationsdata, getmeasure)
+// Netatmo: https://dev.netatmo.com/apidocumentation/weather (getstationsdata, getmeasure); optimize=false body shape (object keyed by epoch seconds)
+//   per https://raw.githubusercontent.com/cbornet/netatmo-swagger-decl/master/spec/swagger.yaml and https://raw.githubusercontent.com/philippelt/netatmo-api-python/master/lnetatmo.py
+// Ecowitt units/dates/call_back: https://raw.githubusercontent.com/cumulusmx/CumulusMX/main/CumulusMX/Stations/EcowittApi.cs and https://raw.githubusercontent.com/perekskog/ecowitt/main/README.md
 export const tempestStations = {
   stations: [{ station_id: 1, name: 'Home', latitude: 38.4, longitude: -122.8, devices: [
     { device_id: 11, device_type: 'HB' },

@@ -41,17 +41,18 @@ async function measure(fetchFn, sleep, token, device, moduleId, type, scale, sta
       + `&scale=${scale}&type=${type}&date_begin=${from}&date_end=${endS}&limit=${LIMIT}&optimize=false&real_time=true`;
     const body = await getPaced(fetchFn, sleep, url, [400]);
     if (body === null) return null;
+    // optimize=false: body is an object keyed by epoch seconds, each value an array [measure].
+    const rows = body?.body;
+    if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new StationError(MSG_REACH);
     let count = 0;
     let last = from;
-    for (const blk of body.body ?? []) {
-      const step = blk.step_time ?? 0;
-      (blk.value ?? []).forEach((val, i) => {
-        const v = num(Array.isArray(val) ? val[0] : val);
-        const t = (blk.beg_time + i * step);
-        count += 1;
-        last = Math.max(last, t);
-        if (v != null) out.push({ t, v });
-      });
+    for (const [k, val] of Object.entries(rows)) {
+      const t = Number(k);
+      if (!Number.isFinite(t)) throw new StationError(MSG_REACH);
+      count += 1;
+      last = Math.max(last, t);
+      const v = num(Array.isArray(val) ? val[0] : val);
+      if (v != null) out.push({ t, v });
     }
     if (state.onCall) state.onCall();
     if (count < LIMIT || last >= endS) return out;
@@ -104,7 +105,8 @@ export default {
       temps = await measure(fetchFn, sleep, accessToken, device, device.outdoorId, 'Temperature', scale, startS, endS, state);
       if (temps === null) throw new StationError(MSG_REACH);
     }
-    const rains = device.rainId ? await measure(fetchFn, sleep, accessToken, device, device.rainId, 'Rain', scale, startS, endS, state) : null;
+    // Rain is the point value at max scale; at 30min it is the interval sum.
+    const rains = device.rainId ? await measure(fetchFn, sleep, accessToken, device, device.rainId, scale === 'max' ? 'Rain' : 'sum_rain', scale, startS, endS, state) : null;
     const byTime = new Map(temps.map((x) => [x.t, { t: x.t * 1000, tempF: x.v * 9 / 5 + 32 }]));
     for (const x of rains ?? []) {
       const r = byTime.get(x.t) ?? { t: x.t * 1000, tempF: null };

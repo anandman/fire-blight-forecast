@@ -1,10 +1,13 @@
 // Ecowitt API v3, device history: https://doc.ecowitt.net/ (script-rendered; could not be fetched, so written from memory of the v3 docs: verify).
 // Response: { code, msg, data: { outdoor: { temperature: { list: { "<unix s>": "<value>" } } }, rainfall: { daily: { list } }, leaf_ch1: { leaf_wetness: { list } } } }.
+// Units: temp_unitid 2 = F, rainfall_unitid 13 = inches (12 = mm; CumulusMX EcowittApi.cs). Dates are 'YYYY-MM-DD HH:mm:ss'.
+// data.rainfall.daily is UNVERIFIED against a real response.
 // Rain is read as the daily running total (resets at the station's midnight) and differenced.
 import { getPaced, incrementFromTotal, StationError, MSG_KEYS, MSG_REACH } from './errors.js';
 
 const BASE = 'https://api.ecowitt.net/api/v3/device/history';
 const DAY_MS = 86400000;
+const BUSY_CODES = [-1, 45001];
 const KEY_CODES = [40010, 40011, 40012]; // illegal application key / api key / MAC
 const num = (x) => {
   const n = typeof x === 'string' && x.trim() !== '' ? Number(x) : x;
@@ -12,7 +15,7 @@ const num = (x) => {
 };
 
 function stamp(ms, timeZone) {
-  return new Date(ms).toLocaleString('sv-SE', { timeZone }).replace(' ', 'T');
+  return new Date(ms).toLocaleString('sv-SE', { timeZone });
 }
 
 const listOf = (x) => (x && typeof x.list === 'object' && x.list ? x.list : {});
@@ -42,8 +45,12 @@ export default {
       for (const cycle of ['5min', '30min']) {
         if (done > 0 || cycle === '30min') await sleep(1000);
         const url = `${BASE}?application_key=${encodeURIComponent(creds.applicationKey)}&api_key=${encodeURIComponent(creds.apiKey)}&mac=${encodeURIComponent(device.id || creds.mac)}`
-          + `&start_date=${encodeURIComponent(stamp(from, tz))}&end_date=${encodeURIComponent(stamp(to, tz))}&cycle_type=${cycle}&call_back=outdoor,rainfall,leaf&temp_unitid=2&rainfall_unitid=12`;
-        const body = await getPaced(fetchFn, sleep, url);
+          + `&start_date=${encodeURIComponent(stamp(from, tz))}&end_date=${encodeURIComponent(stamp(to, tz))}&cycle_type=${cycle}&call_back=outdoor,rainfall,leaf_ch1&temp_unitid=2&rainfall_unitid=13`;
+        let body = await getPaced(fetchFn, sleep, url);
+        if (body && BUSY_CODES.includes(Number(body.code))) {
+          await sleep(60000);
+          body = await getPaced(fetchFn, sleep, url);
+        }
         if (body && body.code !== 0 && body.code != null) {
           if (KEY_CODES.includes(Number(body.code))) throw new StationError(MSG_KEYS);
           throw new StationError(MSG_REACH);

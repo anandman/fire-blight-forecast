@@ -66,8 +66,8 @@ test('ecowitt: parameters, rain differencing, leaf wetness', async () => {
   const u = new URL(calls[0][0]);
   assert.equal(u.origin + u.pathname, 'https://api.ecowitt.net/api/v3/device/history');
   const p = u.searchParams;
-  assert.deepEqual([p.get('cycle_type'), p.get('call_back'), p.get('temp_unitid'), p.get('rainfall_unitid'), p.get('mac')], ['5min', 'outdoor,rainfall,leaf', '2', '12', 'AA:BB']);
-  assert.equal(p.get('start_date'), '2026-06-10T00:00:00');
+  assert.deepEqual([p.get('cycle_type'), p.get('call_back'), p.get('temp_unitid'), p.get('rainfall_unitid'), p.get('mac')], ['5min', 'outdoor,rainfall,leaf_ch1', '2', '13', 'AA:BB']);
+  assert.equal(p.get('start_date'), '2026-06-10 00:00:00');
   assert.deepEqual(readings, [{ t: T0, tempF: 50, rainIn: 0, leafWet: 80 }, { t: T0 + 300000, tempF: 52, rainIn: 0.05, leafWet: 20 }]);
 });
 
@@ -91,7 +91,7 @@ test('ecowitt: 401 and illegal-key code map to keys message; no rain section lea
 
 const ncreds = { clientId: 'c', clientSecret: 's', refreshToken: 'old' };
 const token = json({ access_token: 'acc', refresh_token: 'new', expires_in: 10800 });
-const meas = (beg, step, vals) => json({ body: [{ beg_time: beg, step_time: step, value: vals.map((v) => [v]) }], status: 'ok' });
+const meas = (beg, step, vals) => json({ body: Object.fromEntries(vals.map((v, i) => [String(beg + i * step), [v]])), status: 'ok' });
 
 test('netatmo: lists outdoor and rain modules; rotated token rides along', async () => {
   const { calls, deps } = rig([token, json(netatmoStations)]);
@@ -122,6 +122,7 @@ test('netatmo: falls back to 30min when max is refused; pages past 1024 values',
   const { calls, deps } = rig([token, json({}, 400), meas(s, 1800, [10]), meas(s, 1800, [0])]);
   const { readings } = await netatmo.fetchReadings(ncreds, dev, T0, T0 + 3600000, deps);
   assert.match(calls[2][0], /scale=30min&type=Temperature/);
+  assert.match(calls[3][0], /module_id=M3&scale=30min&type=sum_rain/);
   assert.equal(readings.length, 1);
   const big = rig([token, meas(s, 300, Array(1024).fill(10)), meas(s + 1024 * 300, 300, [11])]);
   const r = await netatmo.fetchReadings(ncreds, { id: 'D', outdoorId: 'M1' }, T0, T0 + 5 * 86400000, big.deps);
@@ -133,4 +134,21 @@ test('netatmo: falls back to 30min when max is refused; pages past 1024 values',
 test('netatmo: rejected token and rejected access map to keys message', async () => {
   await assert.rejects(netatmo.fetchReadings(ncreds, dev, T0, T0 + 1000, rig([json({ error: 'invalid_grant' }, 400)]).deps), { message: 'The keys were not accepted' });
   await assert.rejects(netatmo.fetchReadings(ncreds, dev, T0, T0 + 1000, rig([token, json({}, 401)]).deps), { message: 'The keys were not accepted' });
+});
+
+test('netatmo: an unexpected body shape is a StationError, not a TypeError', async () => {
+  for (const bad of [{ body: [{ beg_time: 1, step_time: 300, value: [[1]] }] }, {}, { body: null }]) {
+    await assert.rejects(netatmo.fetchReadings(ncreds, dev, T0, T0 + 1000, rig([token, json(bad)]).deps), { name: 'StationError' });
+  }
+});
+
+test('ecowitt: busy codes -1 and 45001 wait 60 s and retry once', async () => {
+  for (const code of [-1, 45001]) {
+    const s = T0 / 1000;
+    const { sleeps, calls, deps } = rig([json({ code, msg: 'busy' }), json(ecowittList(day(s)))]);
+    const { readings } = await ecowitt.fetchReadings(creds, { id: 'x' }, T0, T0 + 3600000, deps);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(sleeps, [60000]);
+    assert.equal(readings.length, 2);
+  }
 });
