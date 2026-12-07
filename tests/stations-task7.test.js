@@ -152,3 +152,14 @@ test('ecowitt: busy codes -1 and 45001 wait 60 s and retry once', async () => {
     assert.equal(readings.length, 2);
   }
 });
+
+test('netatmo: an empty body (array or object) is a gap; other chunks and modules survive', async () => {
+  const s = T0 / 1000;
+  const { deps } = rig([token, meas(s, 300, Array(1024).fill(10)), json({ body: [] }), json({ body: {} })]);
+  const { readings } = await netatmo.fetchReadings(ncreds, dev, T0, T0 + 5 * 86400000, deps);
+  assert.equal(readings.length, 1024);
+  assert.equal('rainIn' in readings[0], false);
+  const rain = rig([token, meas(s, 300, [10]), json({ body: [] })]);
+  const r = await netatmo.fetchReadings(ncreds, dev, T0, T0 + 3600000, rain.deps);
+  assert.deepEqual(r.readings, [{ t: T0, tempF: 50 }]);
+});

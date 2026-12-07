@@ -43,6 +43,11 @@ async function measure(fetchFn, sleep, token, device, moduleId, type, scale, sta
     if (body === null) return null;
     // optimize=false: body is an object keyed by epoch seconds, each value an array [measure].
     const rows = body?.body;
+    const empty = Array.isArray(rows) ? rows.length === 0 : rows && typeof rows === 'object' && Object.keys(rows).length === 0;
+    if (empty) {
+      if (state.onCall) state.onCall();
+      return out; // no data in this range: leave a gap
+    }
     if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new StationError(MSG_REACH);
     let count = 0;
     let last = from;
