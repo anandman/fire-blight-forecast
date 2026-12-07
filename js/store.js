@@ -49,12 +49,21 @@ function sanitizeSprays(list) {
   return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
+// Extra string fields a source's listDevices returns and its fetchReadings needs (Netatmo's module ids and the
+// station's time zone, which Weather Underground also reads). Anything else on a stored device is dropped.
+const DEVICE_EXTRAS = ['outdoorId', 'rainId', 'timezone'];
+
 function sanitizeDevice(d) {
   if (!isObject(d) || typeof d.id !== 'string' || typeof d.label !== 'string') return undefined;
   const out = { id: d.id, label: d.label };
   if (Number.isFinite(d.lat) && Number.isFinite(d.lon)) {
     out.lat = d.lat;
     out.lon = d.lon;
+  }
+  for (const k of DEVICE_EXTRAS) {
+    if (typeof d[k] !== 'string' || d[k] === '') continue;
+    if (k === 'timezone' && !validTimeZone(d[k])) continue;
+    out[k] = d[k];
   }
   return out;
 }

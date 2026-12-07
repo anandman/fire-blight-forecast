@@ -5,7 +5,7 @@ import { buildSeason, weatherRange, seasonState, earlierDays } from './season.js
 import { todayIn, formatDay, validTimeZone } from './dates.js';
 import { esc, card, row, legend, watch, whereLine, symptomLine, reasonsHtml, sourceLine, measuredLine, stationNote, groupWord } from './ui/render.js';
 import { eipChart } from './ui/chart.js';
-import { loadStationDays, withTimeout } from './stations/load.js';
+import { loadStationDays, withTimeout, sameStation } from './stations/load.js';
 import { usableStation } from './stations/days.js';
 import { showSetup } from './ui/setup.js';
 import { showSeason } from './ui/season-view.js';
@@ -97,9 +97,11 @@ async function getStation(range, today) {
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     onProgress: (done, total) => state.onStationProgress?.(done, total),
     // Netatmo hands back a new refresh token on every refresh: keep it, or the next visit fails.
+    // Setup may have replaced the settings object meanwhile: keep the token if it is still the same station.
     saveCreds: (creds) => {
-      if (state.settings.station !== st) return;
-      st.creds = { ...creds };
+      const cur = state.settings.station;
+      if (!sameStation(cur, st)) return;
+      cur.creds = { ...creds };
       save();
     },
   }).catch(() => ({ days: new Map(), error: "Couldn't reach the station service" }))

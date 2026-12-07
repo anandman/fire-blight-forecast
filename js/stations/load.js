@@ -8,6 +8,11 @@ const MSG_REACH = "Couldn't reach the station service";
 
 const cacheKey = (station) => `fbf.station.${station.source}.${station.device.id}`;
 
+// The same station (source and device), even if Setup has since replaced the settings object.
+export function sameStation(a, b) {
+  return Boolean(a?.device && b?.device) && a.source === b.source && a.device.id === b.device.id;
+}
+
 function addDays(iso, n) {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
@@ -74,6 +79,8 @@ export async function loadStationDays({ station, start, end, today, timeZone }, 
       }
     }
   } catch (e) {
+    // A source that refreshed its token before failing (Netatmo) hands the new one back on the error.
+    if (e?.creds && deps.saveCreds) deps.saveCreds(e.creds);
     error = e instanceof StationError ? e.message : MSG_REACH;
   }
 

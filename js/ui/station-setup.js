@@ -2,7 +2,7 @@
 import { SOURCES, getSource } from '../stations/index.js';
 import { parseCsv, fromMapping } from '../stations/file.js';
 import { toDays, GOOD_COVERAGE } from '../stations/days.js';
-import { cacheFileImport, withTimeout } from '../stations/load.js';
+import { cacheFileImport, withTimeout, sameStation } from '../stations/load.js';
 import { distKm } from './setup.js';
 import { esc } from './render.js';
 
@@ -27,6 +27,28 @@ export function stationWarning(location, device) {
   const km = distanceKm(location, device);
   if (km <= WARN_KM) return null;
   return `Your station is ${Math.round(km)} km from your pin. Ratings use the station for past days and the pin for the forecast.`;
+}
+
+const MSG_REACH = "Couldn't reach the station service";
+
+// The device as Setup stores it: everything the source's listDevices gave (Netatmo's module ids, a time zone) except
+// any credentials, and coordinates only as a finite pair. store.js keeps the same fields on every load.
+export function deviceToSave(d) {
+  const { creds, lat, lon, ...rest } = d;
+  const out = { ...rest };
+  if (Number.isFinite(lat) && Number.isFinite(lon)) { out.lat = lat; out.lon = lon; }
+  return out;
+}
+
+// Ask the source for its devices. Resolves to { devices, creds, error }; never rejects. `creds` is a rotated set
+// (Netatmo) to save, also when the call failed after the token was refreshed, else null.
+export async function testKeys(source, creds, deps) {
+  try {
+    const list = await source.listDevices(creds, deps);
+    return { devices: Array.isArray(list) ? [...list] : [], creds: list?.creds ?? null, error: null };
+  } catch (e) {
+    return { devices: [], creds: e?.creds ?? null, error: e?.name === 'StationError' ? e.message : MSG_REACH };
+  }
 }
 
 let ctx = null;
@@ -141,20 +163,22 @@ async function testConnection() {
   if (missing) { error = `Fill in the ${missing.label} first.`; status = ''; draw(); return; }
   busy = true; error = ''; status = 'Testing the connection…'; devices = [];
   draw();
-  try {
-    const list = await source.listDevices(st.creds, {
-      fetchFn: withTimeout((...a) => fetch(...a), 20000),
-      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-      timeZone: tz(),
-      now: Date.now(),
-    });
-    if (list.creds) { st.creds = { ...list.creds }; ctx.save(); }
-    ctx.onChange(); // working keys: read the station afresh on the next page
-    devices = Array.isArray(list) ? [...list] : [];
-    status = devices.length ? `Connected. ${devices.length === 1 ? 'Found 1 station.' : `Found ${devices.length} stations.`}` : 'Connected, but no stations were found on this account.';
-  } catch (e) {
+  const result = await testKeys(source, st.creds, {
+    fetchFn: withTimeout((...a) => fetch(...a), 20000),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    timeZone: tz(),
+    now: Date.now(),
+  });
+  // A rotated token (Netatmo) is saved whether or not the rest of the test worked: the old one is spent.
+  const cur = station();
+  if (result.creds && cur && cur.source === st.source) { cur.creds = { ...result.creds }; ctx.save(); }
+  if (result.error) {
     status = '';
-    error = e?.name === 'StationError' ? e.message : "Couldn't reach the station service";
+    error = result.error;
+  } else {
+    ctx.onChange(); // working keys: read the station afresh on the next page
+    devices = result.devices;
+    status = devices.length ? `Connected. ${devices.length === 1 ? 'Found 1 station.' : `Found ${devices.length} stations.`}` : 'Connected, but no stations were found on this account.';
   }
   busy = false;
   draw();
@@ -166,9 +190,7 @@ function pickDevice(i) {
   if (!d) return;
   const st = station();
   if (st.device && st.device.id !== d.id) clearStationCache(st);
-  const dev = { id: d.id, label: d.label };
-  if (Number.isFinite(d.lat) && Number.isFinite(d.lon)) { dev.lat = d.lat; dev.lon = d.lon; }
-  st.device = dev;
+  st.device = deviceToSave(d);
   ctx.save();
   ctx.onChange();
   draw();
