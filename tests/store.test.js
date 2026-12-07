@@ -386,7 +386,8 @@ test('parseSpray accepts decimals in (0, 100] and rejects the rest', () => {
   assert.equal(parseSpray({ date: '2027-04-02', efficacy: '72.5' }).value.efficacy, 72.5);
   assert.equal(parseSpray({ date: '2027-04-02', efficacy: '100' }).value.efficacy, 100);
   assert.equal(parseSpray({ date: '2027-04-02', efficacy: 60 }).value.efficacy, 60);
-  const msg = 'Enter a percentage from 1 to 100, or leave it blank for 100';
+  assert.equal(parseSpray({ date: '2027-04-02', efficacy: '0.5' }).value.efficacy, 0.5); // the message says "more than 0"
+  const msg = 'Enter a percentage more than 0, up to 100, or leave it blank for 100';
   for (const efficacy of ['0', '-5', '100.5', '101', 'abc', '1e2', '0x10']) {
     assert.deepEqual(parseSpray({ date: '2027-04-02', efficacy }), { ok: false, errors: { efficacy: msg } }, efficacy);
   }

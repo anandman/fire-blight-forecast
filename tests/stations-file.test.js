@@ -5,6 +5,13 @@ import { getSource } from '../js/stations/index.js';
 
 const LA = 'America/Los_Angeles';
 
+test('a byte-order mark is stripped; the source spells it as an escape, not a hidden character', async () => {
+  assert.deepEqual(parseCsv('\uFEFFtime,temp\n2026-06-10 00:00,50').columns, ['time', 'temp']);
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../js/stations/file.js', import.meta.url), 'utf8');
+  assert.equal(src.includes(String.fromCharCode(0xfeff)), false);
+});
+
 test('registry: no network', async () => {
   assert.equal(getSource('file'), file);
   assert.deepEqual(file.fields, []);

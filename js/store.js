@@ -156,7 +156,7 @@ export function parseOverride(form = {}, service = {}) {
 }
 
 const SPRAY_DATE_ERROR = 'Pick the day you sprayed';
-const SPRAY_EFFICACY_ERROR = 'Enter a percentage from 1 to 100, or leave it blank for 100';
+const SPRAY_EFFICACY_ERROR = 'Enter a percentage more than 0, up to 100, or leave it blank for 100';
 
 export function parseSpray(form = {}) {
   const errors = {};

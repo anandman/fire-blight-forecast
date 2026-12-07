@@ -3,7 +3,7 @@ import { StationError, incrementFromTotal } from './errors.js';
 import { localDate, localWallToUtc } from './days.js';
 
 export function parseCsv(text) {
-  const src = String(text).replace(/^﻿/, '');
+  const src = String(text).replace(/^\uFEFF/, '');
   const firstLine = src.split(/\r?\n/, 1)[0];
   const delim = [',', ';', '\t'].map((d) => [d, firstLine.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
   const table = [];
@@ -70,7 +70,7 @@ export function fromMapping(rows, map, timeZone) {
     parsed.push({ t, r });
   }
   parsed.sort((a, b) => a.t - b.t);
-    let prevTotal = null;
+  let prevTotal = null;
   let prevDay = null;
   return parsed.map(({ t, r }) => {
     const c = toNum(r[map.temp]);
