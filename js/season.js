@@ -1,5 +1,7 @@
-// Season view model: weather + bloom group + the member's overrides -> what the page shows per day.
+// Season view model: weather + bloom group + the member's overrides (+ station days and sprays)
+// -> what the page shows per day.
 import { predict } from './engine/model.js';
+import { GOOD_COVERAGE } from './stations/days.js';
 import { ucDegreeHours, ucLine } from './engine/uc-rule.js';
 import { roundHalfEven1 } from './engine/heat.js';
 import { addDays, daysBetween, formatShort } from './dates.js';
@@ -44,13 +46,39 @@ export function earlierDays(days, today, firstBloom) {
   return days.filter((d) => d.date >= firstBloom && d.date < today && d.stage !== 'after' && d.stage !== 'before').reverse();
 }
 
-function merge(w, o = {}) {
-  const pick = (k) => (has(o[k]) ? o[k] : w[k]);
+// The station day used for a date, or null: a past day with good coverage, or today with any readings.
+// Forecast days never use the station.
+function stationFor(station, date, today) {
+  const s = station?.get(date);
+  if (!s) return null;
+  if (date < today) return s.coverage >= GOOD_COVERAGE ? s : null;
+  if (date === today) return s.n > 0 ? s : null;
+  return null;
+}
+
+const or = (a, b) => (has(a) ? a : b);
+// Either value when only one is a number; else f of both.
+const both = (f, a, b) => (has(a) && has(b) ? f(a, b) : or(a, b));
+
+// Per field: the member's override > station day > weather service. Today mixes station and forecast:
+// the higher high, the lower low and the larger rain (the forecast can't be split into "rest of the day").
+function merge(w, o = {}, st, isToday) {
+  const base = !st ? w
+    : isToday ? { max: both(Math.max, st.max, w.max), min: both(Math.min, st.min, w.min), rain: both(Math.max, st.rain, w.rain) }
+      : { max: or(st.max, w.max), min: or(st.min, w.min), rain: or(st.rain, w.rain) };
+  const pick = (k) => (has(o[k]) ? o[k] : base[k]);
+  const ownDew = typeof o.dew === 'boolean';
+  const dew = ownDew ? o.dew : st?.dew === true;
+  const own = { max: has(o.max), min: has(o.min), rain: has(o.rain) };
   return {
     date: w.date,
     max: pick('max'), min: pick('min'), rain: pick('rain'),
-    dew: o.dew === true,
-    own: { max: has(o.max), min: has(o.min), rain: has(o.rain) },
+    dew,
+    dewFrom: !dew ? null : ownDew ? 'you' : 'station',
+    own,
+    source: own.max || own.min || own.rain || ownDew ? 'you' : st ? 'station' : 'service',
+    // Measured heat only from finished days with good coverage (today is never complete).
+    heat: st && !isToday ? st.heat : null,
   };
 }
 
@@ -60,7 +88,7 @@ function stageOf(date, group) {
   return 'bloom';
 }
 
-function reasonsFor(m, w, prevRain, isForecast) {
+function reasonsFor(m, w, prevRain, isForecast, sprayed) {
   const { flags } = m;
   const eip = m.eip;
   const reasons = ['Blossoms open'];
@@ -73,7 +101,8 @@ function reasonsFor(m, w, prevRain, isForecast) {
   const rain = w.rain ?? 0;
   if (flags.w) {
     if (rain >= 0.01) reasons.push(`Rain${isForecast ? ' forecast' : ''}: ${inches(rain)} in`);
-    else if (w.dew) reasons.push('Dew or fog you ticked');
+    else if (w.dew) reasons.push(w.dewFrom === 'station' ? "Dew: your station's leaf-wetness sensor read wet" : 'Dew or fog you ticked');
+    else if (sprayed && prevRain < 0.1) reasons.push('Sprayed: a spray day counts as wet');
     else reasons.push(`Yesterday's rain (${inches(prevRain)} in) still counts`);
   } else {
     reasons.push(isForecast
@@ -86,24 +115,37 @@ function reasonsFor(m, w, prevRain, isForecast) {
   return reasons;
 }
 
-export function buildSeason({ weather, group, overrides = {}, today }) {
-  const eff = weather.map((w) => merge(w, overrides[w.date]));
+const sprayLine = (e, inBloom) => (inBloom
+  ? `Sprayed (${e}%): the count starts again tomorrow`
+  : `Sprayed (${e}%): no effect on blossom risk outside bloom`);
+
+/**
+ * `station` (optional): Map<date, StationDay> from js/stations/days.js. With it, the model runs a second
+ * time with each good station day's measured heat (eipMeasured, riskMeasured); the standard run stays *the* rating.
+ * Sprays come from group.sprays ([{date, efficacy}]); both runs apply them.
+ */
+export function buildSeason({ weather, group, overrides = {}, today, station }) {
+  const eff = weather.map((w) => merge(w, overrides[w.date], stationFor(station, w.date, today), w.date === today));
   let n = 0;
   while (n < eff.length && has(eff[n].max) && has(eff[n].min)) n++;
   const lastDataDate = n > 0 ? eff[n - 1].date : null;
 
   if (!group.firstBloom) {
-    return { days: [], infections: [], lastDataDate, status: 'no-bloom-date' };
+    return { days: [], infections: [], lastDataDate, status: 'no-bloom-date', series: [] };
   }
   const status = group.firstBloom > today ? 'not-started' : 'ok';
 
   const stages = eff.map((w, i) => (i >= n ? 'nodata' : stageOf(w.date, group)));
   const wet = (w) => (w.dew ? Math.max(w.rain ?? 0, 0.01) : (w.rain ?? 0));
+  const sprays = new Map((group.sprays ?? []).map((s) => [s.date, s.efficacy]));
   const input = eff.slice(0, n).map((w, i) => ({
     max: w.max, min: w.min, wet: wet(w),
     stage: stages[i] === 'bloom' ? 'bloom' : stages[i] === 'after' ? 'petal-fall' : 'none',
+    ...(sprays.has(w.date) ? { spray: sprays.get(w.date) } : {}),
   }));
   const model = predict(input, group.crop);
+  // Measured run: station heat on good station days, the sine curve on every other day.
+  const measured = station ? predict(input.map((d, i) => (eff[i].heat ? { ...d, heat: eff[i].heat } : d)), group.crop) : null;
   let start = eff.findIndex((w) => w.date >= group.firstBloom);
   if (start < 0 || start > n) start = n;
   const dh = ucDegreeHours(input, start);
@@ -111,23 +153,37 @@ export function buildSeason({ weather, group, overrides = {}, today }) {
   const days = eff.map((w, i) => {
     const stage = stages[i];
     const isForecast = w.date > today;
+    const efficacy = sprays.get(w.date);
     const view = {
       date: w.date, isToday: w.date === today, isForecast, stage,
       risk: 'none', checks: null, cond: '', reasons: null,
       weather: { max: w.max, min: w.min, rain: w.rain, dew: w.dew, own: w.own },
       eip: null, uc: null,
+      source: w.source,
+      eipMeasured: null, riskMeasured: null,
+      measured: measured && i < n ? (w.heat ? 'measured' : 'estimated') : null,
+      spray: efficacy === undefined ? null : { efficacy, planned: isForecast, effective: stage === 'bloom' },
     };
     // No weather, or before bloom: no rating at all ('na'). 'none' is kept for "bloom is over".
     if (stage === 'nodata') { view.risk = 'na'; view.cond = 'No weather yet'; return view; }
-    if (stage === 'before') { view.risk = 'na'; view.cond = "Bloom hasn't started"; return view; }
-    if (stage === 'after') { view.cond = `Bloom ended ${formatShort(group.petalFall)}`; return view; }
+    if (stage === 'before' || stage === 'after') {
+      if (stage === 'before') { view.risk = 'na'; view.cond = "Bloom hasn't started"; }
+      else view.cond = `Bloom ended ${formatShort(group.petalFall)}`;
+      if (view.spray) view.reasons = [sprayLine(efficacy, false)];
+      return view;
+    }
     const m = model.days[i];
     if (m.risk === null) return view;
     const f = m.flags;
     view.risk = RISK[m.risk];
     view.checks = [f.b, f.h, f.w, f.t];
     view.eip = m.eip;
-    view.reasons = reasonsFor(m, w, i > 0 ? wet(eff[i - 1]) : 0, isForecast);
+    view.reasons = reasonsFor(m, w, i > 0 ? wet(eff[i - 1]) : 0, isForecast, view.spray !== null);
+    if (view.spray) view.reasons.push(sprayLine(efficacy, true));
+    if (measured) {
+      view.eipMeasured = measured.days[i].eip;
+      view.riskMeasured = RISK[measured.days[i].risk];
+    }
     view.uc = ucLine(dh[i]);
     if (m.risk === 2 && f.b && f.h && !f.w && f.t) view.cond = "Infection if there's dew or drizzle";
     return view;
@@ -138,5 +194,10 @@ export function buildSeason({ weather, group, overrides = {}, today }) {
     isForecast: eff[inf.day].date > today,
     symptomsDate: inf.symptomsDay === null ? null : eff[inf.symptomsDay].date,
   }));
-  return { days, infections, lastDataDate, status };
+  // Chart points: every rated bloom day, first bloom to the day before petal fall (or the last day with weather).
+  const series = days.filter((d) => d.stage === 'bloom' && d.eip !== null).map((d) => ({
+    date: d.date, eip: d.eip, eipMeasured: d.eipMeasured,
+    spray: d.spray !== null, infection: d.risk === 'inf', forecast: d.isForecast,
+  }));
+  return { days, infections, lastDataDate, status, series };
 }
