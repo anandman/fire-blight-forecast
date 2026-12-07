@@ -82,8 +82,14 @@ RECORDS = station_records()
 
 
 def ambient_stub(route):
-    """rt.ambientweather.net/v1/devices/<mac>?endDate=&limit=: newest first, at most `limit` records."""
-    q = parse_qs(urlparse(route.request.url).query)
+    """rt.ambientweather.net/v1/devices/<mac>?endDate=&limit=: newest first, at most `limit` records.
+    /v1/devices (no MAC): the account's one device, for Setup's Test connection."""
+    u = urlparse(route.request.url)
+    if u.path.rstrip("/") == "/v1/devices":
+        dev = [{"macAddress": AMBIENT_MAC, "info": {"name": "Backyard", "coords": {"coords": STATION_HOME}}}]
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(dev), headers=CORS)
+        return
+    q = parse_qs(u.query)
     end, limit = int(q["endDate"][0]), int(q["limit"][0])
     page = [r for r in RECORDS if r["dateutc"] <= end][-limit:][::-1]
     route.fulfill(status=200, content_type="application/json", body=json.dumps(page), headers=CORS)
@@ -432,6 +438,32 @@ def main():
         check("12 no device picked: gentle note linking to Setup, no error line",
               "isn't set up yet" in note and "Couldn't reach" not in note and page.locator("#stationNote a[href='#setup']").count() == 1, note)
         check("12 no device picked: the station was not asked", not asked, asked)
+        ctx.close()
+
+        # 13: Setup's station panel: wording, focus after each choice, the station's distance from the pin
+        ctx = new_ctx(browser)
+        page = seeded(ctx)
+        errs = watch(page)
+        page.goto(base + "#setup")
+        page.wait_for_selector("#station button[data-src='netatmo']")
+        tag = page.inner_text("#station button[data-src='netatmo'] .src")
+        check("13 untested sources say what untested means", tag == "Untested: not yet tried with a real account", tag)
+        active = "() => { const a = document.activeElement; return a ? (a.dataset.src || (a.dataset.dev !== undefined ? 'dev' + a.dataset.dev : a.id || a.tagName)) : null; }"
+        page.click("#station button[data-src='ambient']")
+        check("13 picking a source keeps focus on that source", page.evaluate(active) == "ambient", page.evaluate(active))
+        page.fill("#stf-apiKey", "k-api")
+        page.fill("#stf-applicationKey", "k-app")
+        page.click("#stTest")
+        page.wait_for_selector("#station button[data-dev='0']")
+        page.click("#station button[data-dev='0']")
+        check("13 picking a device keeps focus on that device", page.evaluate(active) == "dev0", page.evaluate(active))
+        msgs = page.locator("#station .msg").all_inner_texts()
+        check("13 the station's distance from the pin is shown", any(m.startswith("Your station is 12 km from your pin.") for m in msgs), msgs)
+        page.once("dialog", lambda d: d.accept())
+        page.click("#stForget")
+        page.wait_for_function("JSON.parse(localStorage.getItem('fbf.settings')).station === null")
+        check("13 Forget returns focus to the source list", page.evaluate(active) == "ambient", page.evaluate(active))
+        check("13 no console or page errors (station setup)", not errs, errs)
         ctx.close()
         browser.close()
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stationWarning, distanceKm, clearStationCache } from '../js/ui/station-setup.js';
+import { stationWarning, stationDistance, distanceKm, clearStationCache } from '../js/ui/station-setup.js';
 
 const loc = { lat: 38.4, lon: -122.8 };
 
@@ -19,6 +19,17 @@ test('stationWarning is null within 2 km, when coordinates are missing, or with 
 test('stationWarning names the distance above 2 km', () => {
   const w = stationWarning(loc, { id: 'a', label: 'A', lat: 38.4270, lon: -122.8 }); // ~3 km
   assert.equal(w, 'Your station is 3 km from your pin. Ratings use the station for past days and the pin for the forecast.');
+});
+
+test('stationDistance always names the distance when both have coordinates; above 2 km it is the warning', () => {
+  assert.deepEqual(stationDistance(loc, { id: 'a', label: 'A', lat: 38.4126, lon: -122.8 }), { warn: false, text: 'Your station is 1.4 km from your pin.' });
+  assert.deepEqual(stationDistance(loc, { id: 'a', label: 'A', lat: 38.4, lon: -122.8 }), { warn: false, text: 'Your station is less than 0.1 km from your pin.' });
+  assert.deepEqual(stationDistance(loc, { id: 'a', label: 'A', lat: 38.4270, lon: -122.8 }), {
+    warn: true, text: 'Your station is 3 km from your pin. Ratings use the station for past days and the pin for the forecast.',
+  });
+  assert.equal(stationDistance(loc, { id: 'a', label: 'A' }), null);
+  assert.equal(stationDistance(null, { id: 'a', label: 'A', lat: 38.5, lon: -122.8 }), null);
+  assert.equal(stationDistance(loc, null), null);
 });
 
 function fakeStorage(obj) {

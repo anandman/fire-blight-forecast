@@ -29,6 +29,16 @@ export function stationWarning(location, device) {
   return `Your station is ${Math.round(km)} km from your pin. Ratings use the station for past days and the pin for the forecast.`;
 }
 
+// The station's distance from the pin, whenever both have coordinates: { warn, text }, or null.
+// Within 2 km it is a plain line; further away it is the warning above.
+export function stationDistance(location, device) {
+  if (!location || !device || !Number.isFinite(device.lat) || !Number.isFinite(device.lon)) return null;
+  const warning = stationWarning(location, device);
+  if (warning) return { warn: true, text: warning };
+  const km = distanceKm(location, device);
+  return { warn: false, text: `Your station is ${km < 0.05 ? 'less than 0.1' : km.toFixed(1)} km from your pin.` };
+}
+
 const MSG_REACH = "Couldn't reach the station service";
 
 // The device as Setup stores it: everything the source's listDevices gave (Netatmo's module ids, a time zone) except
@@ -124,7 +134,7 @@ function keysHtml(source, st) {
 function draw() {
   const st = station();
   const source = st ? getSource(st.source) : null;
-  const picker = SOURCES.map((s) => `<button type="button" data-src="${s.id}" aria-pressed="${st?.source === s.id}">${esc(s.label)}${s.untested ? ' <span class="src">Untested: tell us if it works</span>' : ''}</button>`).join('');
+  const picker = SOURCES.map((s) => `<button type="button" data-src="${s.id}" aria-pressed="${st?.source === s.id}">${esc(s.label)}${s.untested ? ' <span class="src">Untested: not yet tried with a real account</span>' : ''}</button>`).join('');
   let body = '<p class="note">Pick the kind of station you have.</p>';
   let privacy = '';
   if (source?.id === 'file') {
@@ -134,15 +144,20 @@ function draw() {
     body = keysHtml(source, st);
     privacy = `Your keys stay on this device and go only to ${HELP[source.id].vendor}.`;
   }
-  const warn = st?.device ? stationWarning(ctx.state.settings.location, st.device) : null;
+  const dist = st?.device ? stationDistance(ctx.state.settings.location, st.device) : null;
   $('station').innerHTML = `<div class="station">
 <div class="pick" role="group" aria-label="Station type" style="flex-direction:column;align-items:stretch">${picker}</div>
 ${body}
 ${st?.device ? `<p class="msg" role="status">Using <b>${esc(st.device.label)}</b>.</p>` : ''}
-${warn ? `<p class="msg warn" role="status">${esc(warn)}</p>` : ''}
+${dist ? `<p class="msg${dist.warn ? ' warn' : ''}" role="status">${esc(dist.text)}</p>` : ''}
 ${privacy ? `<p class="note">${esc(privacy)}</p>` : ''}
 ${st ? '<div class="pick"><button class="btn" type="button" id="stForget">Forget station</button></div>' : ''}
 </div>`;
+}
+
+// draw() replaces the panel, so the pressed control is gone: put focus back on its replacement.
+function focusIn(selector) {
+  $('station').querySelector(selector)?.focus();
 }
 
 function chooseSource(id) {
@@ -154,6 +169,7 @@ function chooseSource(id) {
   ctx.save();
   ctx.onChange();
   draw();
+  focusIn(`button[data-src="${id}"]`);
 }
 
 async function testConnection() {
@@ -194,6 +210,7 @@ function pickDevice(i) {
   ctx.save();
   ctx.onChange();
   draw();
+  focusIn(`button[data-dev="${i}"]`);
 }
 
 function forget() {
@@ -205,6 +222,7 @@ function forget() {
   ctx.save();
   ctx.onChange();
   draw();
+  focusIn('button[data-src]'); // the source list
 }
 
 async function onFile(e) {

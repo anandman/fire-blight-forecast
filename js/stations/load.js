@@ -5,6 +5,7 @@ import { toDays, GOOD_COVERAGE, localDayStart } from './days.js';
 
 const MSG_SETUP = 'Pick your station in Setup';
 const MSG_REACH = "Couldn't reach the station service";
+const CHUNK_DAYS = 7; // longest run of local days asked of a source in one call
 
 const cacheKey = (station) => `fbf.station.${station.source}.${station.device.id}`;
 
@@ -55,40 +56,48 @@ export async function loadStationDays({ station, start, end, today, timeZone }, 
 
   // Finished days with a good record are never refetched; today (still in progress) always is.
   const missing = dates.filter((d) => d >= today || !cache[d] || cache[d].coverage < GOOD_COVERAGE);
+  // Runs of missing days, cut into chunks of at most CHUNK_DAYS whole local days. The cache is written after each
+  // chunk, so a failure late in a first-season load keeps what was already read.
   const spans = [];
   for (const d of missing) {
     const span = spans[spans.length - 1];
-    if (span && addDays(span.to, 1) === d) span.to = d;
+    if (span && addDays(span.to, 1) === d && addDays(span.from, CHUNK_DAYS - 1) > span.to) span.to = d;
     else spans.push({ from: d, to: d });
   }
 
   const now = deps.now ?? Date.now();
   const fresh = new Map();
   let error = null;
+  let callsBefore = 0; // calls finished in earlier chunks, so progress counts on across chunks
   try {
-    for (const { from, to } of spans) {
+    for (const [i, { from, to }] of spans.entries()) {
       const startMs = localDayStart(from, timeZone);
       const endMs = to >= today ? now : localDayStart(addDays(to, 1), timeZone) - 1;
-      const result = await source.fetchReadings(station.creds, station.device, startMs, endMs, {
-        fetchFn: deps.fetchFn, sleep: deps.sleep, onProgress: deps.onProgress, timeZone, now,
+      let calls = 0;
+      const onProgress = deps.onProgress && ((done, total) => {
+        calls = done;
+        const left = spans.length - i; // this chunk and the ones after it, guessed at this chunk's size
+        deps.onProgress(callsBefore + done, Math.max(callsBefore + done, callsBefore + total * left));
       });
-      // Rotated credentials (Netatmo) must be saved even if a later span fails.
+      const result = await source.fetchReadings(station.creds, station.device, startMs, endMs, {
+        fetchFn: deps.fetchFn, sleep: deps.sleep, onProgress, timeZone, now,
+      });
+      callsBefore += calls;
+      // Rotated credentials (Netatmo) must be saved even if a later chunk fails.
       if (result?.creds && deps.saveCreds) deps.saveCreds(result.creds);
+      let changed = false;
       for (const [date, day] of toDays(result?.readings ?? [], timeZone)) {
-        if (date >= from && date <= to) fresh.set(date, day);
+        if (date < from || date > to) continue;
+        fresh.set(date, day);
+        if (date < today && day.coverage >= GOOD_COVERAGE) { cache[date] = day; changed = true; }
       }
+      if (changed) writeCache(station, deps.storage, cache);
     }
   } catch (e) {
     // A source that refreshed its token before failing (Netatmo) hands the new one back on the error.
     if (e?.creds && deps.saveCreds) deps.saveCreds(e.creds);
     error = e instanceof StationError ? e.message : MSG_REACH;
   }
-
-  let changed = false;
-  for (const [date, day] of fresh) {
-    if (date < today && day.coverage >= GOOD_COVERAGE) { cache[date] = day; changed = true; }
-  }
-  if (changed) writeCache(station, deps.storage, cache);
 
   const days = inRange(cache, dates);
   for (const [date, day] of fresh) days.set(date, day);

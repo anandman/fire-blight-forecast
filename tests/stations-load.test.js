@@ -204,3 +204,52 @@ test('withTimeout passes the request through, adds an abort signal, and aborts a
   await assert.rejects(hung('https://x/z'));
   assert.equal(signal.aborted, true);
 });
+
+test('a long range is read in chunks of at most 7 local days; a failing third chunk keeps the first two cached', async () => {
+  const storage = memStorage();
+  const source = SOURCES.find((s) => s.id === 'ambient');
+  const original = source.fetchReadings;
+  const calls = [];
+  const saved = [];
+  const progress = [];
+  source.fetchReadings = async (c, device, startMs, endMs, deps) => {
+    calls.push({ startMs, endMs });
+    deps.onProgress?.(1, 2);
+    deps.onProgress?.(2, 2);
+    if (calls.length === 3) {
+      const e = new StationError('Too many requests; try again in a minute');
+      e.creds = { refreshToken: 'r3' };
+      throw e;
+    }
+    return { readings: readingsFor(localIso(startMs), localIso(endMs)), creds: { refreshToken: `r${calls.length}` } };
+  };
+  try {
+    const out = await loadStationDays(
+      { station: { source: 'ambient', creds: {}, device: DEVICE }, start: '2026-05-25', end: TODAY, today: TODAY, timeZone: LA },
+      { storage, fetchFn: null, sleep: async () => {}, saveCreds: (c) => saved.push(c.refreshToken), onProgress: (d, t) => progress.push([d, t]), now: NOW });
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls.map((c) => [localIso(c.startMs), c.startMs === localDayStart(localIso(c.startMs), LA)]),
+      [['2026-05-25', true], ['2026-06-01', true], ['2026-06-08', true]]);
+    assert.equal(calls[0].endMs, localDayStart('2026-06-01', LA) - 1);
+    assert.equal(calls[1].endMs, localDayStart('2026-06-08', LA) - 1);
+    assert.equal(calls[2].endMs, NOW);
+    assert.equal(out.error, 'Too many requests; try again in a minute');
+    const cached = Object.keys(JSON.parse(storage.getItem('fbf.station.ambient.AA:BB')));
+    assert.equal(cached.length, 14);
+    assert.equal(cached[0], '2026-05-25');
+    assert.equal(cached.at(-1), '2026-06-07');
+    assert.deepEqual([...out.days.keys()], cached);
+    assert.deepEqual(saved, ['r1', 'r2', 'r3']);
+    // progress counts on across chunks and never goes backwards
+    assert.deepEqual(progress.map((p) => p[0]), [1, 2, 3, 4, 5, 6]);
+    assert.ok(progress.every(([d, t]) => d <= t));
+  } finally { source.fetchReadings = original; }
+});
+
+test('a range of 7 days or fewer is still one call', async () => {
+  const r = rig();
+  try {
+    await loadStationDays(...r.args({ start: '2026-06-04' }));
+    assert.equal(r.calls.length, 1);
+  } finally { r.restore(); }
+});
