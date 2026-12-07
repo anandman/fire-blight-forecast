@@ -64,3 +64,31 @@ export const T2 = {
   '4/29': { win: '', dd40: 24, dh65: 120, ch: 312, eip: 158 },
   '4/30': { win: '4/27', dd40: 30, dh65: 144, ch: 312, eip: 158 },
 };
+
+// Table 2 (example 3, antibiotic spray on 4/25 at 100% and at 90% efficacy). win is empty where the paper
+// leaves it blank (a repeat of the row above). The paper's DD40/DH65 spray-day cells (0, and 0 or 14) are not transcribed.
+export const T2_SPRAY_100 = {
+  '4/21': { win: '4/19', ch: 744, eip: 376 },
+  '4/22': { win: '4/20', ch: 720, eip: 364 },
+  '4/23': { win: '4/21', ch: 552, eip: 279 },
+  '4/24': { win: '4/22', ch: 312, eip: 158 },
+  '4/25': { win: '', ch: 0, eip: 0 },
+  '4/26': { win: '4/25', ch: 144, eip: 73 },
+  '4/27': { win: '', ch: 168, eip: 85 },
+  '4/28': { win: '', ch: 192, eip: 97 },
+  '4/29': { win: '', ch: 312, eip: 158 },
+  '4/30': { win: '4/27', ch: 312, eip: 158 },
+};
+
+export const T2_SPRAY_90 = {
+  '4/21': { win: '4/19', ch: 744, eip: 376 },
+  '4/22': { win: '4/20', ch: 720, eip: 364 },
+  '4/23': { win: '4/21', ch: 552, eip: 279 },
+  '4/24': { win: '4/22', ch: 312, eip: 158 },
+  '4/25': { win: '', ch: 46, eip: 23 },
+  '4/26': { win: '4/25', ch: 190, eip: 96 },
+  '4/27': { win: '', ch: 214, eip: 108 },
+  '4/28': { win: '', ch: 238, eip: 120 },
+  '4/29': { win: '', ch: 358, eip: 181 },
+  '4/30': { win: '4/27', ch: 312, eip: 158 },
+};
