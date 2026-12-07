@@ -1,7 +1,7 @@
 // Weather Underground / The Weather Company PWS API.
 // Hourly history: https://developer.weather.com/docs/openapi/pws-historical-2-0 (one call per local day).
 // Last 24 h: /v2/pws/observations/all/1day (field names there follow the same imperial object; not verified against the docs).
-import { getJson, incrementFromTotal, StationError, MSG_RATE } from './errors.js';
+import { getPaced as sharedPaced, incrementFromTotal, StationError } from './errors.js';
 import { localDate } from './days.js';
 
 const BASE = 'https://api.weather.com/v2/pws';
@@ -35,18 +35,7 @@ function toReadings(observations, tempKey, prev = null) {
 }
 
 const PACE_MS = 2000; // WU allows about 30 calls a minute
-const RATE_WAIT_MS = 60000;
-
-// One call; on a rate-limit answer wait a minute and retry once.
-async function getPaced(fetchFn, sleep, url) {
-  try {
-    return await getJson(fetchFn, url, [204, 404]);
-  } catch (e) {
-    if (!(e instanceof StationError) || e.message !== MSG_RATE) throw e;
-    await sleep(RATE_WAIT_MS);
-    return getJson(fetchFn, url, [204, 404]);
-  }
-}
+const getPaced = (fetchFn, sleep, url) => sharedPaced(fetchFn, sleep, url, [204, 404]);
 
 export default {
   id: 'wu',

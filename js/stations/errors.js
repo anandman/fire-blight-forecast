@@ -35,3 +35,16 @@ export function incrementFromTotal(prev, total) {
   if (prev == null) return 0;
   return total >= prev ? Math.round((total - prev) * 1e6) / 1e6 : total;
 }
+
+const RATE_WAIT_MS = 60000;
+
+// One GET; on a rate-limit answer wait a minute and retry once.
+export async function getPaced(fetchFn, sleep, url, okStatuses = []) {
+  try {
+    return await getJson(fetchFn, url, okStatuses);
+  } catch (e) {
+    if (!(e instanceof StationError) || e.message !== MSG_RATE) throw e;
+    await sleep(RATE_WAIT_MS);
+    return getJson(fetchFn, url, okStatuses);
+  }
+}
