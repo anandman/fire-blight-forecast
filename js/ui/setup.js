@@ -3,6 +3,7 @@ import { searchPlaces } from '../weather.js';
 import { validateGroup, newSeasonEdit } from '../store.js';
 import { validTimeZone } from '../dates.js';
 import { esc } from './render.js';
+import { showStationSetup } from './station-setup.js';
 
 const SEBASTOPOL = [38.402, -122.824];
 const NEAR_KM = 15;
@@ -32,7 +33,7 @@ function loadLeaflet() {
   return leaflet;
 }
 
-function distKm(a, b) {
+export function distKm(a, b) {
   const r = Math.PI / 180;
   const dLat = (b.lat - a.lat) * r;
   const dLon = (b.lon - a.lon) * r;
@@ -254,6 +255,7 @@ export async function showSetup(c) {
   $('welcome').hidden = Boolean(ctx.state.settings.location);
   $('geoErr').textContent = '';
   drawGroups();
+  showStationSetup(ctx);
   probe();
   await ensureMap();
 }

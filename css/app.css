@@ -124,3 +124,15 @@ cite{font-style:normal}
 .pt{fill:#fff;stroke:var(--ink);stroke-width:1.5}.st{fill:var(--mod)}
 .replay .fields{gap:0 18px}
 #rpOut .row{cursor:default}
+
+.station .pick{margin-top:8px}
+.station input,.station select{max-width:22em}
+.station .src{display:block;margin-top:4px;font-size:15px}
+.station .keylink{display:inline-flex;align-items:center;min-height:48px}
+.station .dev{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:8px 0}
+.station .dev .btn{text-align:left}
+.station .warn{font-weight:700}
+.station .pair{display:flex;flex-wrap:wrap;gap:0 18px}
+.station .pair > div{flex:1 1 9em}
+.station .pair select{max-width:100%}
+.station .pick button[aria-pressed=true] .src{color:inherit}
