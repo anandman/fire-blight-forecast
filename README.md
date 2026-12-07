@@ -23,6 +23,8 @@ That method comes from the eastern US. UC IPM says such models "have not yet bee
 - Weather and place search: [Open-Meteo.com](https://open-meteo.com/).
 - Map tiles: (c) [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 - Your location goes from your device straight to Open-Meteo. Nothing goes to us. Map pictures come from OpenStreetMap. Everything you enter stays on your device.
+- Weather stations (optional, only when you set one up in Setup): the page reads your own readings straight from the maker's service, from your device, and only that service is contacted: Ambient Weather (`rt.ambientweather.net`), Ecowitt (`api.ecowitt.net`), Tempest (`swd.weatherflow.com`), Netatmo (`api.netatmo.com`) or Weather Underground (`api.weather.com`). You can also import a CSV file, which never leaves your device. Station keys are stored on your device (in `localStorage`) and sent only to their own service. There is no server of ours, and every station source is marked untested.
+- Sprays you enter, and any readings you correct, are also kept only on your device.
 
 ## Run locally
 
@@ -35,7 +37,7 @@ Then open http://localhost:8000/.
     npm test
     uvx --from playwright python tests/e2e/smoke.py
 
-`npm test` runs the unit tests. The smoke test drives the page in Chromium with the weather, geocoding and map tiles stubbed, and fails if the page asks any other host for anything.
+`npm test` runs the unit tests. The smoke test drives the page in Chromium with the weather, geocoding, map tiles and a weather station (synthetic, from public Santa Rosa airport readings) stubbed, and fails if the page asks any other host for anything.
 
 ## Licence
 

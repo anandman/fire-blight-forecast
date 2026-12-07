@@ -29,11 +29,64 @@ SEED = {
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000" "1f15c4890000000d49444154789c63f8cfc0f01f0005000201" "a1d1f2b50000000049454e44ae426082")
 # (max F, min F, rain in): warm dry days (High), a drizzly day (Infection), a cool day, then repeat.
 PATTERN = [(78, 52, 0), (80, 54, 0), (82, 55, 0), (76, 56, 0.15), (70, 50, 0.02), (64, 45, 0), (79, 53, 0)]
-ALLOWED = {"api.open-meteo.com", "historical-forecast-api.open-meteo.com", "geocoding-api.open-meteo.com", "tile.openstreetmap.org"}
+ALLOWED = {"api.open-meteo.com", "historical-forecast-api.open-meteo.com", "geocoding-api.open-meteo.com", "tile.openstreetmap.org",
+           "rt.ambientweather.net", "api.ecowitt.net", "swd.weatherflow.com", "api.netatmo.com", "api.weather.com"}
 CORS = {"Access-Control-Allow-Origin": "*"}
 
 results = []
 hosts = set()
+
+# A station near the Santa Rosa airport. Its readings are the STS fixture (NOAA ASOS one-minute data via the Iowa
+# Environmental Mesonet) repeated over the two weeks before NOW, in Ambient's field names (tempf, dailyrainin, dateutc, leafwetness1).
+STATION_HOME = {"lat": 38.509, "lon": -122.813}
+AMBIENT_MAC = "AA:BB:CC:DD:EE:FF"
+STATION = {"source": "ambient", "creds": {"apiKey": "k-api", "applicationKey": "k-app"},
+           "device": {"id": AMBIENT_MAC, "label": "Backyard", **STATION_HOME}}
+WET_DAY = "2027-04-11"  # the leaf sensor reads wet before dawn on this local day
+HIGH_DAY = "2027-04-11"
+PDT = datetime.timezone(datetime.timedelta(hours=-7))
+
+
+def station_records():
+    """Ambient records (oldest first) from 2027-03-30 local midnight up to NOW, 5 minutes apart."""
+    text = (ROOT / "tests/fixtures/stations/sts-2026-03-30.js").read_text()
+    rows = [(int(a), float(b), float(c)) for a, b, c in re.findall(r"\[(\d+), (-?[\d.]+), (-?[\d.]+)\]", text)]
+    t0 = rows[0][0]
+    span = 2 * 86400000
+    day_ms = 86400000
+    now_ms = int(datetime.datetime.fromisoformat(NOW.replace("Z", "+00:00")).timestamp() * 1000)
+    shift0 = int(datetime.datetime(2027, 3, 30, 7, tzinfo=datetime.timezone.utc).timestamp() * 1000) - t0
+    recs = []
+    k = 0
+    while t0 + shift0 + k * span <= now_ms:
+        for t, f, r in rows:
+            if t - t0 >= span:
+                continue
+            ms = t + shift0 + k * span
+            if ms <= now_ms:
+                recs.append({"dateutc": ms, "tempf": f, "rain": r})
+        k += 1
+    daily = {}
+    out = []
+    for r in recs:
+        local = datetime.datetime.fromtimestamp(r["dateutc"] / 1000, PDT)
+        day = local.date().isoformat()
+        daily[day] = daily.get(day, 0) + r["rain"]
+        wet = 90 if (day == WET_DAY and local.hour < 7 and local.hour >= 2) else 10
+        out.append({"dateutc": r["dateutc"], "date": local.isoformat(), "tempf": r["tempf"],
+                    "dailyrainin": round(daily[day], 2), "leafwetness1": wet})
+    return out
+
+
+RECORDS = station_records()
+
+
+def ambient_stub(route):
+    """rt.ambientweather.net/v1/devices/<mac>?endDate=&limit=: newest first, at most `limit` records."""
+    q = parse_qs(urlparse(route.request.url).query)
+    end, limit = int(q["endDate"][0]), int(q["limit"][0])
+    page = [r for r in RECORDS if r["dateutc"] <= end][-limit:][::-1]
+    route.fulfill(status=200, content_type="application/json", body=json.dumps(page), headers=CORS)
 
 
 def check(name, ok, detail=""):
@@ -60,15 +113,24 @@ def fake_weather(route):
     route.fulfill(status=200, content_type="application/json", body=json.dumps(body), headers=CORS)
 
 
-def new_ctx(browser, weather=fake_weather, **kw):
+def new_ctx(browser, weather=fake_weather, ambient=ambient_stub, **kw):
     kw.setdefault("viewport", {"width": 390, "height": 844})
     ctx = browser.new_context(**kw)
     ctx.route(re.compile(r"https://(api|historical-forecast-api)\.open-meteo\.com/.*"), weather)
     ctx.route(re.compile(r"https://geocoding-api\.open-meteo\.com/.*"),
               lambda r: r.fulfill(status=200, content_type="application/json", body=(FIX / "geocode.json").read_text(), headers=CORS))
+    ctx.route(re.compile(r"https://rt\.ambientweather\.net/.*"), ambient)
     ctx.route(re.compile(r"https://tile\.openstreetmap\.org/.*"), lambda r: r.fulfill(status=200, content_type="image/png", body=PNG))
     ctx.on("request", lambda req: hosts.add(urlparse(req.url).netloc))
     return ctx
+
+
+def with_station(station=STATION, sprays=None):
+    seed = json.loads(json.dumps(SEED))
+    seed["station"] = station
+    if sprays:
+        seed["groups"][0]["sprays"] = sprays
+    return seed
 
 
 def seeded(ctx, seed=SEED):
@@ -297,11 +359,85 @@ def main():
             msg = page.inner_text("#todayStatus .msg")
             check(f"11 {name}: message and Setup button, no weather fetch", msg == text and not fetched and page.is_hidden("#todayGrid"), [msg, fetched])
             ctx.close()
+
+        # 12: a station (Ambient stub, STS readings): the chart's two lines, the station's dew, sprays, the error line
+        asked = []
+        ctx = new_ctx(browser, ambient=lambda r: (asked.append(r.request.url), ambient_stub(r)))
+        page = seeded(ctx, with_station())
+        errs = watch(page)
+        page.goto(base)
+        page.wait_for_selector("#todayGrid:not([hidden])")
+        page.click("#chartBox summary")
+        check("12 the station was asked for readings", any("rt.ambientweather.net" in u for u in asked), asked[:2])
+        check("12 chart draws the standard and the measured line",
+              page.locator("#todayChart path.std").count() == 1 and page.locator("#todayChart path.measured").count() == 1)
+        key = page.inner_text("#todayChart .key")
+        check("12 chart key names the measured line and the 200 mark", "Measured from your station" in key and "200: many growers spray before rain" in key, key)
+        check("12 no station error line on Today", page.inner_text("#stationNote") == "", page.inner_text("#stationNote"))
+
+        # (a) the leaf sensor read wet: a read-only note, and the member's own dew box stays unticked
+        page.goto(base + f"#day/{WET_DAY}")
+        page.wait_for_selector("#dayCard .card")
+        page.wait_for_function("document.querySelector('#daySource').textContent.includes('your station')")
+        check("12 station leaf sensor: read-only note shown, dew box unchecked",
+              page.is_visible("#dewNote") and page.inner_text("#dewNote") == "Your station's leaf sensor read wet this day." and not page.is_checked("#dew"),
+              [page.is_visible("#dewNote"), page.is_checked("#dew")])
+        check("12 day detail says the numbers came from the station", page.inner_text("#daySource") == "Numbers from: your station", page.inner_text("#daySource"))
+        check("12 day detail has the measured line", page.inner_text("#dayMeasured").startswith("Measured from your station: EIP "), page.inner_text("#dayMeasured"))
+
+        # (b) a low above that day's high: an error, nothing saved
+        hi = float(page.input_value("#mx"))
+        page.fill("#mn", str(int(hi) + 10))
+        page.click("#fixForm button[type=submit]")
+        saved = page.evaluate("JSON.parse(localStorage.getItem('fbf.settings')).overrides")
+        check("12 a low above the high shows an error and saves nothing", page.inner_text("#mn-err") == "Low is above the high" and saved == {}, [page.inner_text("#mn-err"), saved])
+
+        # A spray on a bloom day: that day's card, and the next day's EIP, change
+        spray_day, next_day = "2027-04-05", "2027-04-06"
+        page.goto(base + f"#day/{next_day}")
+        page.wait_for_selector("#dayCard .card")
+        eip_before = re.search(r"(\d+)% of the level", page.inner_text("#dayReasons"))
+        page.goto(base + f"#day/{spray_day}")
+        page.wait_for_selector("#dayCard .card")
+        page.check("#sprayed")
+        page.click("#sprayForm button[type=submit]")
+        page.wait_for_function("document.querySelector('#sprayNote').textContent.includes('Saved')")
+        check("12 the sprayed day's card says Sprayed 100%", "Sprayed 100%" in page.inner_text("#dayCard"), page.inner_text("#dayCard"))
+        line = page.inner_text("#dayReasons")
+        check("12 the spray line shows the EIP before and after", re.search(r"Sprayed \(100%\): EIP \d+ → \d+; the count starts again tomorrow", line) is not None, line)
+        page.goto(base + f"#day/{next_day}")
+        page.wait_for_selector("#dayCard .card")
+        eip_after = re.search(r"(\d+)% of the level", page.inner_text("#dayReasons"))
+        check("12 the next day's EIP changed", eip_before and eip_after and eip_before.group(1) != eip_after.group(1), [eip_before and eip_before.group(1), eip_after and eip_after.group(1)])
+        check("12 no console or page errors (station)", not errs, errs)
+        ctx.close()
+
+        # the vendor is down: the page still rates, with one plain line
+        ctx = new_ctx(browser, ambient=lambda r: r.fulfill(status=500, body="down", headers=CORS))
+        page = seeded(ctx, with_station())
+        page.goto(base)
+        page.wait_for_selector("#todayGrid:not([hidden])")
+        note = page.inner_text("#stationNote")
+        check("12 station down: still rates, one error line", "Couldn't reach your station; using the weather service for those days" in note and page.inner_text("#todayCard") != "", note)
+        check("12 station down: no measured line on the chart", page.locator("#todayChart path.measured").count() == 0)
+        ctx.close()
+
+        # (c) a station not finished in Setup: a gentle note with a link to Setup, not the error line
+        asked = []
+        ctx = new_ctx(browser, ambient=lambda r: (asked.append(r.request.url), ambient_stub(r)))
+        page = seeded(ctx, with_station({**STATION, "device": None}))
+        page.goto(base)
+        page.wait_for_selector("#todayGrid:not([hidden])")
+        note = page.inner_text("#stationNote")
+        check("12 no device picked: gentle note linking to Setup, no error line",
+              "isn't set up yet" in note and "Couldn't reach" not in note and page.locator("#stationNote a[href='#setup']").count() == 1, note)
+        check("12 no device picked: the station was not asked", not asked, asked)
+        ctx.close()
         browser.close()
 
     srv.shutdown()
     bad = sorted(h for h in hosts if h not in ALLOWED and not h.startswith("127.0.0.1:"))
-    check("only localhost, Open-Meteo and OSM tiles were requested", not bad, bad)
+    check("only localhost, Open-Meteo, OSM tiles and the configured station vendor were requested", not bad, bad)
     fails = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(fails)}/{len(results)} checks passed")
     return 1 if fails else 0
