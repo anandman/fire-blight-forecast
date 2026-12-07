@@ -3,7 +3,7 @@
 export function wuHourly(dayStartUtcS, rows) {
   return {
     observations: rows.map(([tempAvg, tempHigh, tempLow, precipTotal], i) => ({
-      stationID: 'KCASEBAS99',
+      stationID: 'KXXTEST12',
       tz: 'America/Los_Angeles',
       epoch: dayStartUtcS + i * 3600,
       qcStatus: 1,

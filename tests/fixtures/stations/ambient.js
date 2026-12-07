@@ -3,7 +3,7 @@
 export const AMBIENT_DEVICES = [
   {
     macAddress: 'AA:BB:CC:DD:EE:FF',
-    info: { name: 'Back orchard', location: 'Sebastopol', coords: { coords: { lat: 38.4021, lon: -122.8239 }, address: 'Sebastopol, CA' } },
+    info: { name: 'Test station', location: 'Santa Rosa airport', coords: { coords: { lat: 38.509, lon: -122.813 }, address: 'Santa Rosa airport' } },
     lastData: { dateutc: 1781080800000, tempf: 61.2 },
   },
 ];

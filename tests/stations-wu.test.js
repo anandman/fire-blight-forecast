@@ -4,7 +4,7 @@ import wu from '../js/stations/wu.js';
 import { getSource } from '../js/stations/index.js';
 import { wuHourly } from './fixtures/stations/wu.js';
 
-const creds = { stationId: 'KCASEBAS99', apiKey: 'k/ey' };
+const creds = { stationId: 'KXXTEST12', apiKey: 'k/ey' };
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 const LA = 'America/Los_Angeles';
 const D1 = Date.UTC(2026, 5, 10, 7) / 1000; // 2026-06-10 00:00 PDT
@@ -25,6 +25,7 @@ test('registry and fields', () => {
   assert.equal(getSource('wu'), wu);
   assert.equal(wu.untested, true);
   assert.deepEqual(wu.fields.map((f) => [f.key, f.secret]), [['stationId', false], ['apiKey', true]]);
+  assert.equal(wu.fields[0].help, 'Your personal weather station ID, such as KXXTEST12.'); // made up, not a real station
 });
 
 test('hourly history: one call per local day, URL, highs/lows, rain differences', async () => {
@@ -32,9 +33,9 @@ test('hourly history: one call per local day, URL, highs/lows, rain differences'
     json(wuHourly(D1, [[50, 55, 45, 0], [52, 56, 48, 0.1], [53, 57, 49, 0.3]])),
     json(wuHourly(D2, [[51, 54, 47, 0.05], [50, 53, 46, 0.05]])),
   ]);
-  const { readings } = await wu.fetchReadings(creds, { id: 'KCASEBAS99' }, D1 * 1000, (D2 + 3600) * 1000, deps);
+  const { readings } = await wu.fetchReadings(creds, { id: 'KXXTEST12' }, D1 * 1000, (D2 + 3600) * 1000, deps);
   assert.equal(urls.length, 2);
-  assert.equal(urls[0], 'https://api.weather.com/v2/pws/history/hourly?stationId=KCASEBAS99&format=json&units=e&date=20260610&apiKey=k%2Fey');
+  assert.equal(urls[0], 'https://api.weather.com/v2/pws/history/hourly?stationId=KXXTEST12&format=json&units=e&date=20260610&apiKey=k%2Fey');
   assert.match(urls[1], /date=20260611/);
   assert.equal(readings.length, 5);
   assert.deepEqual(readings[1], { t: (D1 + 3600) * 1000, tempF: 52, tempHiF: 56, tempLoF: 48, rainIn: 0.1 });
@@ -65,9 +66,9 @@ test('last 24 h uses the rapid observations endpoint', async () => {
   ] };
   const { urls, deps } = rig([json(body)]);
   deps.now = now;
-  const { readings } = await wu.fetchReadings(creds, { id: 'KCASEBAS99' }, now - 3600000, now, deps);
+  const { readings } = await wu.fetchReadings(creds, { id: 'KXXTEST12' }, now - 3600000, now, deps);
   assert.equal(urls.length, 1);
-  assert.equal(urls[0], 'https://api.weather.com/v2/pws/observations/all/1day?stationId=KCASEBAS99&format=json&units=e&apiKey=k%2Fey');
+  assert.equal(urls[0], 'https://api.weather.com/v2/pws/observations/all/1day?stationId=KXXTEST12&format=json&units=e&apiKey=k%2Fey');
   assert.deepEqual(readings.map((r) => r.rainIn), [0, 0.02]);
   assert.equal(readings[1].tempF, 61);
 });

@@ -44,7 +44,7 @@ export default {
   label: 'Weather Underground',
   untested: true,
   fields: [
-    { key: 'stationId', label: 'Station ID', help: 'Your personal weather station ID, such as KCASEBAS99.', secret: false },
+    { key: 'stationId', label: 'Station ID', help: 'Your personal weather station ID, such as KXXTEST12.', secret: false },
     { key: 'apiKey', label: 'API key', help: 'From wunderground.com, Member Settings, API Keys.', secret: true },
   ],
 

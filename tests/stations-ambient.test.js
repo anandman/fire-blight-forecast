@@ -37,7 +37,7 @@ test('listDevices: URL encodes keys, maps mac/name/coords', async () => {
   const { urls, deps } = rig([json(AMBIENT_DEVICES)]);
   const out = await ambient.listDevices(creds, deps);
   assert.equal(urls[0], 'https://rt.ambientweather.net/v1/devices?apiKey=a%2Fb%2Bc&applicationKey=app%20key');
-  assert.deepEqual(out, [{ id: 'AA:BB:CC:DD:EE:FF', label: 'Back orchard', lat: 38.4021, lon: -122.8239 }]);
+  assert.deepEqual(out, [{ id: 'AA:BB:CC:DD:EE:FF', label: 'Test station', lat: 38.509, lon: -122.813 }]);
 });
 
 test('listDevices: missing coords leave lat/lon undefined', async () => {

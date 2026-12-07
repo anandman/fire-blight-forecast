@@ -317,7 +317,7 @@ test('loadSettings loads v1-shaped settings with station null and sprays []', ()
   assert.deepEqual(s.groups, [{ ...v1().groups[0], sprays: [] }]);
 });
 
-const station = { source: 'ambient', creds: { apiKey: 'a', appKey: 'b' }, device: { id: 'AA:BB', label: 'Yard', lat: 38.4, lon: -122.8 } };
+const station = { source: 'ambient', creds: { apiKey: 'a', appKey: 'b' }, device: { id: 'AA:BB', label: 'Yard', lat: 38.509, lon: -122.813 } };
 
 test('loadSettings keeps a well-formed station', () => {
   assert.deepEqual(loadSettings(stored({ ...v1(), station })).station, station);

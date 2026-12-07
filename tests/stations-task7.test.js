@@ -26,7 +26,7 @@ test('registry order', () => {
 
 test('tempest lists ST devices only', async () => {
   const out = await tempest.listDevices({ token: 't' }, rig([json(tempestStations)]).deps);
-  assert.deepEqual(out, [{ id: '22', label: 'Home', lat: 38.4, lon: -122.8 }]);
+  assert.deepEqual(out, [{ id: '22', label: 'Home', lat: 38.509, lon: -122.813 }]);
 });
 
 test('tempest: 12 days is 3 calls, converts C to F and mm to in, paced', async () => {
@@ -96,7 +96,7 @@ const meas = (beg, step, vals) => json({ body: Object.fromEntries(vals.map((v, i
 test('netatmo: lists outdoor and rain modules; rotated token rides along', async () => {
   const { calls, deps } = rig([token, json(netatmoStations)]);
   const out = await netatmo.listDevices(ncreds, deps);
-  assert.deepEqual(out[0], { id: '70:ee:50:00:00:01', label: 'Yard', outdoorId: '02:00:00:00:00:02', timezone: 'America/Los_Angeles', rainId: '05:00:00:00:00:03', lat: 38.4, lon: -122.8 });
+  assert.deepEqual(out[0], { id: '70:ee:50:00:00:01', label: 'Yard', outdoorId: '02:00:00:00:00:02', timezone: 'America/Los_Angeles', rainId: '05:00:00:00:00:03', lat: 38.509, lon: -122.813 });
   assert.equal(out.creds.refreshToken, 'new');
   assert.equal(calls[0][1].method, 'POST');
   assert.equal(calls[0][1].headers['Content-Type'].startsWith('application/x-www-form-urlencoded'), true);
