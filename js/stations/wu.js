@@ -1,5 +1,6 @@
 // Weather Underground / The Weather Company PWS API.
 // Hourly history: https://developer.weather.com/docs/openapi/pws-historical-2-0 (one call per local day).
+// Current conditions (Setup's key check): https://developer.weather.com/docs/openapi/pws-observations-current-conditions-2-0
 // Last 24 h: /v2/pws/observations/all/1day (field names there follow the same imperial object; not verified against the docs).
 import { getPaced as sharedPaced, incrementFromTotal, StationError } from './errors.js';
 import { localDate } from './days.js';
@@ -34,6 +35,7 @@ function toReadings(observations, tempKey, prev = null) {
     });
 }
 
+const MSG_NO_DATA = 'No data for that station ID';
 const PACE_MS = 2000; // WU allows about 30 calls a minute
 const getPaced = (fetchFn, sleep, url) => sharedPaced(fetchFn, sleep, url, [204, 404]);
 
@@ -46,8 +48,16 @@ export default {
     { key: 'apiKey', label: 'API key', help: 'From wunderground.com, Member Settings, API Keys.', secret: true },
   ],
 
-  async listDevices(creds) {
-    return [{ id: creds.stationId, label: creds.stationId }];
+  // One real call, so Test connection catches a wrong key (401/403) or station ID (204, or no observations).
+  async listDevices(creds, { fetchFn, sleep }) {
+    const id = creds.stationId;
+    const body = await getPaced(fetchFn, sleep, `${BASE}/observations/current?stationId=${encodeURIComponent(id)}&format=json&units=e&apiKey=${encodeURIComponent(creds.apiKey)}`);
+    const o = Array.isArray(body?.observations) ? body.observations[0] : null;
+    if (!o || typeof o !== 'object') throw new StationError(MSG_NO_DATA);
+    const place = typeof o.neighborhood === 'string' ? o.neighborhood.trim() : '';
+    const dev = { id, label: place ? `${place} (${id})` : id };
+    if (num(o.lat) != null && num(o.lon) != null) Object.assign(dev, { lat: o.lat, lon: o.lon });
+    return [dev];
   },
 
   async fetchReadings(creds, device, startMs, endMs, { fetchFn, sleep, onProgress, now, timeZone }) {
@@ -74,7 +84,7 @@ export default {
         if (onProgress) onProgress(done, dates.length);
         readings.push(...toReadings(body?.observations, 'tempAvg', 0));
       }
-      if (!anyData) throw new StationError('No data for that station ID');
+      if (!anyData) throw new StationError(MSG_NO_DATA);
     }
     return { readings: readings.filter((r) => r.t >= startMs && r.t <= endMs) };
   },

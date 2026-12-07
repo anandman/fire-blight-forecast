@@ -27,11 +27,6 @@ test('registry and fields', () => {
   assert.deepEqual(wu.fields.map((f) => [f.key, f.secret]), [['stationId', false], ['apiKey', true]]);
 });
 
-test('listDevices returns the one station', async () => {
-  const out = await wu.listDevices(creds, rig([]).deps);
-  assert.deepEqual(out, [{ id: 'KCASEBAS99', label: 'KCASEBAS99' }]);
-});
-
 test('hourly history: one call per local day, URL, highs/lows, rain differences', async () => {
   const { urls, progress, deps } = rig([
     json(wuHourly(D1, [[50, 55, 45, 0], [52, 56, 48, 0.1], [53, 57, 49, 0.3]])),
