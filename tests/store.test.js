@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSettings, saveSettings, parseOverride, validateGroup, newSeasonEdit } from '../js/store.js';
+import { loadSettings, saveSettings, parseOverride, parseSpray, validateGroup, newSeasonEdit } from '../js/store.js';
 
 const memory = (initial = {}) => {
   const data = new Map(Object.entries(initial));
@@ -22,11 +22,12 @@ const DEFAULTS = {
   version: 1,
   location: null,
   groups: [
-    { id: 'apples', name: 'Apples', crop: 'apple', firstBloom: null, petalFall: null },
-    { id: 'pears', name: 'Pears', crop: 'pear', firstBloom: null, petalFall: null },
+    { id: 'apples', name: 'Apples', crop: 'apple', firstBloom: null, petalFall: null, sprays: [] },
+    { id: 'pears', name: 'Pears', crop: 'pear', firstBloom: null, petalFall: null, sprays: [] },
   ],
   selectedGroupId: 'apples',
   overrides: {},
+  station: null,
 };
 
 const form = (over = {}) => ({ max: '', min: '', rain: '', dew: false, ...over });
@@ -114,7 +115,7 @@ test('saveSettings then loadSettings round-trips under fbf.settings', () => {
   const s = {
     ...DEFAULTS,
     location: { lat: 38.4, lon: -122.8, label: 'Sebastopol' },
-    groups: [{ id: 'apples', name: 'Apples', crop: 'apple', firstBloom: '2027-04-01', petalFall: '2027-04-20' }],
+    groups: [{ id: 'apples', name: 'Apples', crop: 'apple', firstBloom: '2027-04-01', petalFall: '2027-04-20', sprays: [] }],
     overrides: { '2027-04-02': { max: 70, dew: true } },
   };
   assert.equal(saveSettings(s, storage), true);
@@ -299,4 +300,99 @@ test('newSeasonEdit leaves other edits alone, so validateGroup still refuses a p
   assert.deepEqual(newSeasonEdit(ok, 'firstBloom'), { group: ok, cleared: false });
   const blank = { ...g, petalFall: null };
   assert.deepEqual(newSeasonEdit(blank, 'firstBloom'), { group: blank, cleared: false });
+});
+
+const v1 = () => ({
+  version: 1,
+  location: { lat: 38.4, lon: -122.8, label: 'Sebastopol' },
+  groups: [{ id: 'apples', name: 'Apples', crop: 'apple', firstBloom: '2027-04-01', petalFall: null }],
+  selectedGroupId: 'apples',
+  overrides: {},
+});
+
+test('loadSettings loads v1-shaped settings with station null and sprays []', () => {
+  const s = loadSettings(stored(v1()));
+  assert.equal(s.version, 1);
+  assert.equal(s.station, null);
+  assert.deepEqual(s.groups, [{ ...v1().groups[0], sprays: [] }]);
+});
+
+const station = { source: 'ambient', creds: { apiKey: 'a', appKey: 'b' }, device: { id: 'AA:BB', label: 'Yard', lat: 38.4, lon: -122.8 } };
+
+test('loadSettings keeps a well-formed station', () => {
+  assert.deepEqual(loadSettings(stored({ ...v1(), station })).station, station);
+  const bare = { source: 'ecowitt', creds: {}, device: null };
+  assert.deepEqual(loadSettings(stored({ ...v1(), station: bare })).station, bare);
+});
+
+test('loadSettings keeps device lat/lon only when both are finite numbers', () => {
+  const d = (extra) => ({ ...station, device: { id: 'x', label: 'y', ...extra } });
+  assert.deepEqual(loadSettings(stored({ ...v1(), station: d({ lat: 1, lon: 2 }) })).station.device, { id: 'x', label: 'y', lat: 1, lon: 2 });
+  assert.deepEqual(loadSettings(stored({ ...v1(), station: d({ lat: 1 }) })).station.device, { id: 'x', label: 'y' });
+  assert.deepEqual(loadSettings(stored({ ...v1(), station: d({ lat: 1, lon: 'z' }) })).station.device, { id: 'x', label: 'y' });
+});
+
+test('loadSettings turns a malformed station into null', () => {
+  for (const bad of [
+    'x', [], { creds: {}, device: null }, { source: '', creds: {}, device: null },
+    { source: 'ambient', creds: { a: 1 }, device: null },
+    { source: 'ambient', creds: [], device: null },
+    { source: 'ambient', creds: {}, device: { label: 'no id' } },
+    { source: 'ambient', creds: {}, device: 'x' },
+  ]) {
+    assert.equal(loadSettings(stored({ ...v1(), station: bad })).station, null, JSON.stringify(bad));
+  }
+});
+
+const withSprays = (sprays) => loadSettings(stored({ ...v1(), groups: [{ ...v1().groups[0], sprays }] })).groups[0].sprays;
+
+test('loadSettings keeps good sprays sorted by date', () => {
+  assert.deepEqual(
+    withSprays([{ date: '2027-04-10', efficacy: 80 }, { date: '2027-04-02', efficacy: 100 }]),
+    [{ date: '2027-04-02', efficacy: 100 }, { date: '2027-04-10', efficacy: 80 }],
+  );
+});
+
+test('loadSettings drops sprays with bad dates or efficacy outside (0,100]', () => {
+  assert.deepEqual(withSprays([
+    null, 'x', { date: '2027-02-30', efficacy: 50 }, { date: '04/02/2027', efficacy: 50 },
+    { date: '2027-04-02', efficacy: 0 }, { date: '2027-04-03', efficacy: 101 },
+    { date: '2027-04-04', efficacy: '50' }, { date: '2027-04-05', efficacy: NaN },
+    { date: '2027-04-06', efficacy: 0.5 }, { date: '2027-04-07', efficacy: 100 },
+  ]), [{ date: '2027-04-06', efficacy: 0.5 }, { date: '2027-04-07', efficacy: 100 }]);
+  assert.deepEqual(withSprays('nope'), []);
+});
+
+test('loadSettings keeps the last spray when a date repeats', () => {
+  assert.deepEqual(
+    withSprays([{ date: '2027-04-02', efficacy: 40 }, { date: '2027-04-02', efficacy: 90 }]),
+    [{ date: '2027-04-02', efficacy: 90 }],
+  );
+});
+
+test('parseSpray requires a valid date', () => {
+  for (const date of [undefined, '', '  ', '2027-13-01', '2027-02-30', 'tomorrow']) {
+    assert.deepEqual(parseSpray({ date, efficacy: '' }), { ok: false, errors: { date: 'Pick the day you sprayed' } });
+  }
+});
+
+test('parseSpray treats a blank efficacy as 100', () => {
+  assert.deepEqual(parseSpray({ date: '2027-04-02', efficacy: '' }), { ok: true, value: { date: '2027-04-02', efficacy: 100 } });
+  assert.deepEqual(parseSpray({ date: '2027-04-02' }), { ok: true, value: { date: '2027-04-02', efficacy: 100 } });
+  assert.deepEqual(parseSpray({ date: '2027-04-02', efficacy: '  ' }).value.efficacy, 100);
+});
+
+test('parseSpray accepts decimals in (0, 100] and rejects the rest', () => {
+  assert.equal(parseSpray({ date: '2027-04-02', efficacy: '72.5' }).value.efficacy, 72.5);
+  assert.equal(parseSpray({ date: '2027-04-02', efficacy: '100' }).value.efficacy, 100);
+  assert.equal(parseSpray({ date: '2027-04-02', efficacy: 60 }).value.efficacy, 60);
+  const msg = 'Enter a percentage from 1 to 100, or leave it blank for 100';
+  for (const efficacy of ['0', '-5', '100.5', '101', 'abc', '1e2', '0x10']) {
+    assert.deepEqual(parseSpray({ date: '2027-04-02', efficacy }), { ok: false, errors: { efficacy: msg } }, efficacy);
+  }
+});
+
+test('parseSpray reports date and efficacy errors together', () => {
+  const r = parseSpray({ date: '', efficacy: 'x' });
+  assert.deepEqual(Object.keys(r.errors).sort(), ['date', 'efficacy']);
 });
