@@ -16,6 +16,10 @@
   <h1><svg viewBox="-14 -14 28 28" aria-hidden="true"><ellipse class="pt" rx="5" ry="8" cy="-6"/><ellipse class="pt" rx="5" ry="8" cy="-6" transform="rotate(72)"/><ellipse class="pt" rx="5" ry="8" cy="-6" transform="rotate(144)"/><ellipse class="pt" rx="5" ry="8" cy="-6" transform="rotate(216)"/><ellipse class="pt" rx="5" ry="8" cy="-6" transform="rotate(288)"/><circle class="st" r="3.5"/></svg>Fire Blight Forecast</h1>
   <div class="where" id="where">Set your spot in Setup</div>
 </div></header>
+<nav class="tools" aria-label="Tools">
+  <a href="#today" data-tool="fire">Fire blight</a>
+  <a href="#chill" data-tool="chill">Chill</a>
+</nav>
 
 <main class="wrap">
   <p class="note" id="saveNote" role="status" hidden></p>
@@ -59,6 +63,19 @@
       <p><button class="btn main" type="submit">Show that season</button></p>
     </form>
     <div id="rpOut" aria-live="polite"></div>
+  </section>
+
+  <section class="view" id="v-chill" aria-labelledby="t-chill">
+    <h2 id="t-chill" class="sr">Chill</h2>
+    <div id="chOut" aria-live="polite"></div>
+    <form id="chForm" class="chstart" novalidate>
+      <h3>When does your winter start?</h3>
+      <div class="fields">
+        <div><label for="chMonth">Month</label><select id="chMonth"></select></div>
+        <div><label for="chDay">Day</label><select id="chDay"></select></div>
+      </div>
+      <p class="note" id="chStartNote" role="status"></p>
+    </form>
   </section>
 
   <section class="view" id="v-setup">

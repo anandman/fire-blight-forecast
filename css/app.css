@@ -169,3 +169,15 @@ h3{font-size:18px;margin:18px 0 6px}
 .msg.stn small{display:block;font-weight:400;font-size:15px;color:var(--soft)}
 .spraylist{list-style:none;margin:0 0 8px;padding:0}
 .spraylist li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:4px 0;border-top:1px solid var(--line)}
+
+/* Tool switch under the page header, and the Chill view */
+.tools{display:flex;gap:8px;max-width:1120px;margin:0 auto;padding:10px max(16px,4vw) 0}
+.tools a{flex:1 1 0;min-width:0;display:grid;place-items:center;min-height:48px;padding:6px 10px;border:2px solid var(--ink);border-radius:10px;text-decoration:none;font-weight:700;font-size:17px;text-align:center;line-height:1.1}
+.tools a[aria-current=page]{background:var(--ink);color:var(--bg)}
+.big{font-size:26px;font-weight:700;line-height:1.2;margin:8px 0 2px}
+.chart .prev{fill:none;stroke:var(--soft);stroke-width:2.5px;stroke-linejoin:round}
+.chstart{margin-top:8px}
+.chstart .fields{display:flex;flex-wrap:wrap;gap:0 16px}
+.chstart .fields > div{flex:1 1 8em}
+@media(max-width:340px){.tools{padding-left:10px;padding-right:10px}.tools a{font-size:15px}}
+.chart + p{margin-top:14px}

@@ -1,6 +1,6 @@
 // The page: hash router, Today and Day views. Setup lives in ui/setup.js, Past years in ui/season-view.js.
 import { loadSettings, saveSettings, parseOverride, parseSpray } from './store.js';
-import { fetchWeather, weatherUrl, WeatherError } from './weather.js';
+import { fetchWeather, weatherUrl, fetchHourly, hourlyUrl, WeatherError } from './weather.js';
 import { buildSeason, weatherRange, seasonState, earlierDays } from './season.js';
 import { todayIn, formatDay, validTimeZone } from './dates.js';
 import { esc, card, row, legend, watch, whereLine, symptomLine, reasonsHtml, sourceLine, measuredLine, stationNote, groupWord, symptomsHtml } from './ui/render.js';
@@ -9,6 +9,7 @@ import { loadStationDays, withTimeout, sameStation } from './stations/load.js';
 import { usableStation } from './stations/days.js';
 import { showSetup } from './ui/setup.js';
 import { showSeason } from './ui/season-view.js';
+import { showChill } from './ui/chill-view.js';
 
 const DEFAULT_TZ = 'America/Los_Angeles';
 const MEMO_MS = 30 * 60 * 1000;
@@ -70,6 +71,25 @@ async function getWeather(params) {
     save();
   }
   return w;
+}
+
+// Hourly temperatures for the Chill view: memoised and error-mapped like getWeather.
+async function getHourly(params) {
+  const key = hourlyUrl(params);
+  const hit = state.memo.get(key);
+  if (hit && Date.now() - hit.at < MEMO_MS) return hit.promise;
+  const promise = (async () => {
+    try {
+      return await fetchHourly(params, { cache: sessionCache() });
+    } catch (e) {
+      throw e instanceof WeatherError ? e : new WeatherError();
+    }
+  })();
+  state.memo.set(key, { at: Date.now(), promise });
+  promise.catch(() => state.memo.delete(key));
+  const h = await promise;
+  if (h.stale && state.memo.get(key)?.promise === promise) state.memo.delete(key);
+  return h;
 }
 
 // Weather for the Setup page's "about N ft up" line: the group's range if bloom has started, else just today.
@@ -161,12 +181,16 @@ function route() {
   const h = location.hash.replace(/^#/, '');
   const m = /^day\/(\d{4}-\d{2}-\d{2})$/.exec(h);
   if (m) return { view: 'day', date: m[1] };
-  if (['today', 'season', 'setup', 'about'].includes(h)) return { view: h };
+  if (['today', 'season', 'setup', 'about', 'chill'].includes(h)) return { view: h };
   return { view: 'today' };
 }
 
 function showView(view) {
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('on', s.id === `v-${view}`));
+  document.querySelectorAll('.tools a').forEach((a) => {
+    if (a.dataset.tool === (view === 'chill' ? 'chill' : 'fire')) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
   const tab = view === 'day' ? 'today' : view;
   document.querySelectorAll('.tabs a').forEach((a) => {
     if (a.dataset.v === tab) a.setAttribute('aria-current', 'page');
@@ -414,6 +438,7 @@ async function render() {
   if (r.view === 'today') await renderToday(my);
   else if (r.view === 'day') await renderDay(my, r.date);
   else if (r.view === 'season') showSeason({ state, getToday, zone, getWeather, getStation });
+  else if (r.view === 'chill') await showChill({ state, getToday, zone, getHourly, getStation, save });
   else if (r.view === 'setup') await showSetup(setupCtx);
 }
 
