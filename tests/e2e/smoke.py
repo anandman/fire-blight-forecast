@@ -637,6 +637,8 @@ def main():
         page.fill("#mtB2", "2028-01-05")
         page.click("#mtForm button[type=submit]")
         page.wait_for_function("document.querySelector('#mtOut').innerText.includes('same year')")
+        check("15 Codling moth: another-year second date shows the same-year message",
+              "Use dates from the same year as the first biofix." in page.inner_text("#mtOut"), page.inner_text("#mtOut"))
         page.fill("#mtB1", "2027-04-20")
         page.fill("#mtB2", "")
         page.click("#mtForm button[type=submit]")
@@ -659,7 +661,10 @@ def main():
         errs = watch(page)
         page.goto(base + "#moth")
         page.wait_for_function("document.querySelector('#mtOut').innerText.includes('Eggs begin to hatch') && document.querySelector('#mtProgress') && document.querySelector('#mtProgress').hidden")
-        check("15b Codling moth with a station: shows the timeline, no error note", "Couldn't reach your station" not in page.inner_text("#mtOut"))
+        body = page.inner_text("#mtOut")
+        check("15b Codling moth with a station: station days line, no error note",
+              re.search(r"Your station supplied \d+ of \d+ measured days; the weather service the rest\.", body)
+              and "Couldn't reach your station" not in body, body)
         check("15b no console or page errors (moth with station)", not errs, errs)
         ctx.close()
 
@@ -669,6 +674,7 @@ def main():
         page.goto(base + "#moth")
         page.wait_for_selector("#mtOut .gen")
         body = page.inner_text("#mtOut")
+        check("15b a past year says its season", "2026 season" in body, body)
         check("15b a past year replays that summer: no forecast or rough labels, second flight began Jun 25",
               "Second flight began: Jun 25" in body and "(forecast)" not in body and "rough estimate" not in body, body)
         check("15b no console or page errors (moth past year)", not errs, errs)

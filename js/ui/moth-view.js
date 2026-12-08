@@ -1,7 +1,7 @@
 // The Codling moth view: when moth flights begin and when UC IPM's timings fall, counted in degree-days from the
 // member's own first biofix. Station days are read after the weather-service numbers are already on screen.
 import { addDays, daysBetween, formatShort } from '../dates.js';
-import { mothRange, buildMoth } from '../moth.js';
+import { mothRange, buildMoth, fetchMothWeather } from '../moth.js';
 import { usableStation } from '../stations/days.js';
 import { esc, stationNote } from './render.js';
 
@@ -58,7 +58,7 @@ const SUFFIX = { forecast: ' (forecast)', rough: " (rough estimate from last yea
 const whole = (x) => String(Math.round(x));
 
 function startLine(g) {
-  const when = formatShort(g.biofix);
+  const when = `${formatShort(g.biofix)}${SUFFIX[g.startKind] ?? ''}`;
   if (g.n === 1) return `First biofix: ${when}`;
   const name = HEADINGS[g.n - 1];
   return g.estimated ? `${name} starts about ${when} (${ESTIMATED})` : `${name} began: ${when}`;
@@ -81,13 +81,15 @@ export function mothBlocks(result) {
 }
 
 /** The output panel. opts: { messages: [..], note: html } */
-export function mothHtml(result, { messages = [], through = result?.through } = {}) {
+export function mothHtml(result, { messages = [], through = result?.through, season = '', stationLine = '' } = {}) {
   const msgs = messages.filter(Boolean).map((m) => `<p class="msg">${esc(m)}</p>`).join('');
   const blocks = mothBlocks(result).map((b) => `<section class="gen"><h3>${esc(b.heading)}</h3>`
     + `<p>${esc(b.start)}</p><p class="big">${esc(b.dd)}</p>`
     + `<ul class="pts">${b.points.map((p) => `<li>${esc(p.text)}</li>`).join('')}</ul></section>`).join('');
   const thru = through ? `<p class="note">Counted through ${esc(formatShort(through))}, the last day with measured weather.</p>` : '';
-  return `${msgs}${blocks}${thru}<p class="note">${esc(FOOT)} <a href="${UC_URL}">UC IPM codling moth guide</a></p>`;
+  const head = season ? `<h3 class="season">${esc(season)} season</h3>` : '';
+  const src = stationLine ? `<p class="note">${esc(stationLine)}</p>` : '';
+  return `${msgs}${head}${blocks}${thru}${src}<p class="note">${esc(FOOT)} <a href="${UC_URL}">UC IPM codling moth guide</a></p>`;
 }
 
 // ---- the view ----
@@ -120,20 +122,6 @@ const shiftYear = (iso, n) => {
   const [y, m, d] = iso.split('-');
   return `${Number(y) + n}-${m}-${m === '02' && d === '29' ? '28' : d}`;
 };
-
-// Daily weather for a range. A range that starts more than 92 days back and reaches today is asked for in two parts
-// (the finished days from the archive, today onward from the forecast), as the forecast service cannot go back that far.
-async function weatherFor(ctx, loc, range, today) {
-  const base = { lat: loc.lat, lon: loc.lon, today };
-  if (daysBetween(range.start, today) > 92 && range.end >= today) {
-    const [a, b] = await Promise.all([
-      ctx.getWeather({ ...base, start: range.start, end: addDays(today, -1) }),
-      ctx.getWeather({ ...base, start: today, end: range.end }),
-    ]);
-    return { days: a.days.concat(b.days), stale: a.stale || b.stale };
-  }
-  return ctx.getWeather({ ...base, ...range });
-}
 
 // ctx: { state, getToday, zone, getWeather, getStation, save }
 export async function showMoth(ctx) {
@@ -173,8 +161,8 @@ export async function showMoth(ctx) {
   let lastYear = null;
   try {
     [w, lastYear] = await Promise.all([
-      weatherFor(ctx, loc, range, today),
-      lastRange ? weatherFor(ctx, loc, lastRange, today).then((r) => r.days).catch(() => null) : null, // rough days are optional
+      fetchMothWeather(ctx.getWeather, loc, range, today),
+      lastRange ? fetchMothWeather(ctx.getWeather, loc, lastRange, today).then((r) => r.days).catch(() => null) : null, // rough days are optional
     ]);
   } catch (e) {
     if (my !== run) return;
@@ -189,7 +177,12 @@ export async function showMoth(ctx) {
     out.innerHTML = (w.stale ? '<p class="note">These are saved numbers; the weather service could not be reached just now.</p>' : '')
       + `<p class="note" id="mtProgress">${esc(progress || '')}</p>`
       + (stn ? stationNote(stn.note) : '')
-      + mothHtml(result, { messages });
+      + mothHtml(result, {
+        messages,
+        season: used[0].slice(0, 4) === today.slice(0, 4) ? '' : used[0].slice(0, 4),
+        stationLine: stn && result.stationDays > 0
+          ? `Your station supplied ${result.stationDays} of ${result.measuredDays} measured days; the weather service the rest.` : '',
+      });
     if (!progress) $('mtProgress').hidden = true;
   };
   const fromService = build(undefined);
