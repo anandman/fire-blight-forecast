@@ -4,7 +4,7 @@
 // A day may carry `spray` (efficacy %, 0 < E <= 100); output days carry `sprayed`
 // (true when the model applied that day's spray: a sprayed day inside bloom, not a 24F kill day)
 // and, on those days, `eipBefore` (the day's EIP before the spray reduced it).
-// With opts.greenTip (a day index) predict also runs the canker and shoot blight clocks (docs/model-rules.md section 6):
+// With opts.greenTip (a day index) predict also runs the canker and shoot blight clocks (docs/model-rules.md section 8):
 // output days gain `cbs` (canker margin / canker blight count) and `sbs` (shoot blight count), and the result gains `symptoms`.
 import { singleSine, degreeHours, roundHalfEven, roundHalfEven1, DD40, DD65, DD55 } from './heat.js';
 
@@ -144,7 +144,7 @@ export function predict(days, crop, opts = {}) {
     }
   }
 
-  // Canker and shoot blight (section 6): only with a green tip day.
+  // Canker and shoot blight (section 8): only with a green tip day.
   const symptoms = { cmsDay: null, cbsDay: null, sbsFrom: null, sbsDay: null };
   const gt = opts.greenTip;
   if (Number.isInteger(gt) && gt >= 0 && gt < n) {

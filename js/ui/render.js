@@ -172,3 +172,43 @@ export function watch(infections, today, lastDataDate) {
     + (more > 0 ? `<p class="more">${esc(`And ${more} more.`)}</p>` : '')
     + '<p class="tip">Wilting, browning blossom clusters.</p>';
 }
+
+// Canker and shoot blight timing. `symptoms` is season.symptoms (or null without a usable green tip).
+// replay: the season is over, so say "would have shown" and never "if the forecast holds".
+export function symptomsHtml(symptoms, { today, replay = false } = {}) {
+  const head = '<h3>Canker and shoot blight</h3>';
+  if (!symptoms) {
+    return `${head}<p>${replay
+      ? 'Enter a green tip date to see canker and shoot blight timing.'
+      : 'Add a green tip date in <a href="#setup">Setup</a> to see when canker blight and shoot blight are likely to show.'}</p>`;
+  }
+  const { greenTip, through, canker, shoot, station } = symptoms;
+  const D = (x) => formatShort(x);
+  const dated = (x) => `${D(x)}${!replay && x > today ? ' (if the forecast holds)' : ''}`;
+  const by = replay ? ` by ${D(through)}` : '';
+  const lines = [];
+  if (canker.date) {
+    lines.push(replay
+      ? `Canker blight would have shown around ${D(canker.date)}.`
+      : `Look for canker blight around ${dated(canker.date)}: shoots wilting next to old cankers, the tip turning yellow to orange first.`);
+  } else if (canker.marginDate) {
+    lines.push(`Old cankers became active around ${dated(canker.marginDate)}. Canker blight on nearby shoots: ${canker.pct ?? 0}% of the way${by}.`);
+  } else {
+    lines.push(`Old cankers: ${canker.pct ?? 0}% of the warmth they need to become active again${by} (counted from green tip, ${D(greenTip)}).`);
+  }
+  if (shoot.date) {
+    lines.push(replay
+      ? `The first shoot blight would have shown around ${D(shoot.date)}.`
+      : `Look for the first shoot blight around ${dated(shoot.date)}: shoot tips that wilt and bend over like a shepherd's crook.`);
+  } else if (shoot.fromDate && shoot.pct !== null) {
+    lines.push(`Shoot blight: ${shoot.pct}% of the way to the first symptoms${by} (counting since ${D(shoot.fromDate)}).`);
+  } else {
+    lines.push('Shoot blight: not counting yet. It starts after the first blossom or canker blight symptoms, once the insects that spread it are out.');
+  }
+  if (station && (station.cankerDate !== canker.date || station.shootDate !== shoot.date)) {
+    const d = (x) => (x ? D(x) : 'not yet');
+    lines.push(`From your station's readings: canker blight ${d(station.cankerDate)}, shoot blight ${d(station.shootDate)}.`);
+  }
+  return head + lines.map((t) => `<p>${esc(t)}</p>`).join('')
+    + `<p class="tip">${esc("These are the standard model's CMS, CBS and SBS counts. Shoot blight timing assumes leafhoppers carry it.")}</p>`;
+}

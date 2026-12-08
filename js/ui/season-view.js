@@ -1,7 +1,7 @@
 // Past years: replay a season with the chosen bloom dates. Nothing here is saved to settings.
-import { addDays, formatShort, todayIn } from '../dates.js';
-import { buildSeason } from '../season.js';
-import { esc, row, legend, stationNote } from './render.js';
+import { addDays, daysBetween, formatShort, todayIn } from '../dates.js';
+import { buildSeason, usableGreenTip } from '../season.js';
+import { esc, row, legend, stationNote, symptomsHtml } from './render.js';
 import { eipChart } from './chart.js';
 import { goodDayCount, usableStation } from '../stations/days.js';
 
@@ -51,8 +51,11 @@ const staticRow = (day, i) => row(day, i)
   .replace('<span class="go" aria-hidden="true">›</span>', '');
 
 // Weather dates for a replay: a day before first bloom to 30 days after petal fall, never past the forecast reach.
-export function replayRange(first, petal, today) {
-  return { start: addDays(first, -1), end: [addDays(petal, 30), addDays(today, 15)].sort()[0] };
+// With a usable green tip (see usableGreenTip) the range starts there instead.
+export function replayRange(first, petal, today, green = null) {
+  const gt = usableGreenTip({ greenTip: green, firstBloom: first });
+  const dayBefore = addDays(first, -1);
+  return { start: gt && gt < dayBefore ? gt : dayBefore, end: [addDays(petal, 30), addDays(today, 15)].sort()[0] };
 }
 
 const defaultFirst = (group, year) => `${year}-${group.crop === 'pear' ? '03-20' : '04-01'}`;
@@ -68,6 +71,7 @@ function fillDates(ctx) {
   const first = inp.firstBloom ?? defaultFirst(g, year);
   $('rpFirst').value = first;
   $('rpPetal').value = inp.petalFall ?? addDays(first, 21);
+  $('rpGreen').value = inYear(g.greenTip, year) ?? '';
 }
 
 function fillPickers(ctx) {
@@ -98,8 +102,11 @@ async function go(ctx) {
   const petal = $('rpPetal').value;
   if (!g || !first || !petal) { out.innerHTML = '<p class="msg">Pick a first bloom and a petal fall date.</p>'; return; }
   if (petal < first) { out.innerHTML = '<p class="msg">Petal fall is before first bloom.</p>'; return; }
+  const green = $('rpGreen').value || null;
+  if (green && green > first) { out.innerHTML = '<p class="msg">Green tip is after first bloom.</p>'; return; }
+  if (green && daysBetween(green, first) > 120) { out.innerHTML = '<p class="msg">Green tip is more than 120 days before first bloom.</p>'; return; }
   const today = todayIn(ctx.zone());
-  const { start, end } = replayRange(first, petal, today);
+  const { start, end } = replayRange(first, petal, today, green);
   if (start > end) { out.innerHTML = "<p class=\"msg\">That bloom hasn't happened yet.</p>"; return; }
   out.innerHTML = '<p class="msg">Getting the weather…</p>';
   try {
@@ -114,7 +121,7 @@ async function go(ctx) {
     if (my !== run) return;
     const station = usableStation(stn.days);
     const good = goodDayCount(stn.days);
-    const group = { ...g, firstBloom: first, petalFall: petal };
+    const group = { ...g, greenTip: green, firstBloom: first, petalFall: petal };
     const build = (st) => buildSeason({ weather: w.days, group, overrides: {}, today: addDays(end, 1), station: st });
     let season;
     try {
@@ -125,6 +132,7 @@ async function go(ctx) {
     }
     const bloom = season.days.filter((d) => d.stage === 'bloom');
     out.innerHTML = `<p class="sum" role="status">${esc(replaySummary(season.infections, Number(first.slice(0, 4)), g.name))}</p>`
+      + `<div class="watch" id="rpSymptoms">${symptomsHtml(season.symptoms, { today: addDays(end, 1), replay: true })}</div>`
       + (w.stale ? '<p class="note">These are saved numbers; the weather service could not be reached just now.</p>' : '')
       + stationNote(stn.note)
       + (station ? `<p class="note">Your station's readings are used for ${good} of these days.</p>` : '')

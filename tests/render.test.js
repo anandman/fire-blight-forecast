@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spraysHtml } from '../js/ui/setup.js';
-import { esc, card, row, chip, legend, watch, whereLine, symptomLine, RISK, reasonsHtml, sourceLine, measuredLine, stationNote, groupWord } from '../js/ui/render.js';
+import { esc, card, row, chip, legend, watch, whereLine, symptomLine, RISK, reasonsHtml, sourceLine, measuredLine, stationNote, groupWord, symptomsHtml } from '../js/ui/render.js';
 
 const dayView = (over = {}) => ({
   date: '2027-04-13', isToday: true, isForecast: false, stage: 'bloom',
@@ -276,4 +276,64 @@ test('groupWord: the built-in names read "apples"/"pears"; a member-named group 
   assert.equal(groupWord('Pears'), 'pears');
   assert.equal(groupWord('Gravenstein Block'), 'Gravenstein Block');
   assert.equal(groupWord('Apples 2'), 'Apples 2');
+});
+
+const sym = (over = {}) => ({
+  greenTip: '2027-03-01', through: '2027-04-13',
+  canker: { marginDate: null, date: null, pct: 40 },
+  shoot: { fromDate: null, date: null, pct: null },
+  station: null, ...over,
+});
+const text = (html) => html.replace(/<[^>]+>/g, '').replace(/&#39;/g, "'");
+
+test('symptomsHtml: heading, footer and the not-reached lines', () => {
+  const h = symptomsHtml(sym(), { today: '2027-04-13' });
+  assert.match(h, /<h3[^>]*>Canker and shoot blight<\/h3>/);
+  assert.ok(text(h).includes('Old cankers: 40% of the warmth they need to become active again (counted from green tip, Mar 1).'));
+  assert.ok(text(h).includes('Shoot blight: not counting yet. It starts after the first blossom or canker blight symptoms, once the insects that spread it are out.'));
+  assert.ok(h.includes(`<p class="tip">These are the standard model&#39;s CMS, CBS and SBS counts. Shoot blight timing assumes leafhoppers carry it.</p>`));
+});
+
+test('symptomsHtml: margin reached, canker blight reached, shoot counting and reached', () => {
+  let t = text(symptomsHtml(sym({ canker: { marginDate: '2027-03-20', date: null, pct: 55 }, shoot: { fromDate: '2027-04-01', date: null, pct: 30 } }), { today: '2027-04-13' }));
+  assert.ok(t.includes('Old cankers became active around Mar 20. Canker blight on nearby shoots: 55% of the way.'));
+  assert.ok(t.includes('Shoot blight: 30% of the way to the first symptoms (counting since Apr 1).'));
+  t = text(symptomsHtml(sym({ canker: { marginDate: '2027-03-20', date: '2027-04-05', pct: null }, shoot: { fromDate: '2027-04-05', date: '2027-04-10', pct: null } }), { today: '2027-04-13' }));
+  assert.ok(t.includes('Look for canker blight around Apr 5: shoots wilting next to old cankers, the tip turning yellow to orange first.'));
+  assert.ok(t.includes("Look for the first shoot blight around Apr 10: shoot tips that wilt and bend over like a shepherd's crook."));
+  assert.ok(!t.includes('(if the forecast holds)'));
+});
+
+test('symptomsHtml: forecast suffix only after a date later than today', () => {
+  const t = text(symptomsHtml(sym({ canker: { marginDate: '2027-03-20', date: '2027-04-20', pct: null }, shoot: { fromDate: '2027-04-20', date: '2027-04-25', pct: null } }), { today: '2027-04-13' }));
+  assert.ok(t.includes('Look for canker blight around Apr 20 (if the forecast holds): shoots wilting'));
+  assert.ok(t.includes('Look for the first shoot blight around Apr 25 (if the forecast holds): shoot tips'));
+});
+
+test('symptomsHtml: station line only when a date differs from the standard run', () => {
+  const base = { canker: { marginDate: '2027-03-20', date: '2027-04-05', pct: null }, shoot: { fromDate: '2027-04-05', date: '2027-04-10', pct: null } };
+  assert.ok(!symptomsHtml(sym({ ...base, station: { cankerDate: '2027-04-05', shootDate: '2027-04-10' } }), { today: '2027-04-13' }).includes('station'));
+  const t = text(symptomsHtml(sym({ ...base, station: { cankerDate: '2027-04-03', shootDate: null } }), { today: '2027-04-13' }));
+  assert.ok(t.includes("From your station's readings: canker blight Apr 3, shoot blight not yet."));
+});
+
+test('symptomsHtml: null gives the hint, with a Setup link on Today only', () => {
+  const h = symptomsHtml(null, { today: '2027-04-13' });
+  assert.match(h, /<h3[^>]*>Canker and shoot blight<\/h3>/);
+  assert.match(h, /Add a green tip date in <a href="#setup">Setup<\/a> to see when canker blight and shoot blight are likely to show\./);
+  const r = symptomsHtml(null, { today: '2027-04-13', replay: true });
+  assert.ok(r.includes('Enter a green tip date to see canker and shoot blight timing.'));
+  assert.ok(!r.includes('href'));
+});
+
+test('symptomsHtml: replay wording', () => {
+  const t = text(symptomsHtml(sym({ through: '2027-05-23', canker: { marginDate: '2027-03-20', date: '2027-04-05', pct: null }, shoot: { fromDate: '2027-04-05', date: '2027-04-10', pct: null } }), { today: '2027-05-24', replay: true }));
+  assert.ok(t.includes('Canker blight would have shown around Apr 5.'));
+  assert.ok(t.includes('The first shoot blight would have shown around Apr 10.'));
+  assert.ok(!t.includes('Look for'));
+});
+
+test('symptomsHtml escapes dynamic text', () => {
+  const h = symptomsHtml(sym({ greenTip: '<b>x</b>' }), { today: '2027-04-13' });
+  assert.ok(!h.includes('<b>x'));
 });

@@ -264,6 +264,13 @@ def main():
         page.wait_for_function("document.querySelector('#rpOut .sum')")
         sumline = page.inner_text("#rpOut .sum")
         check("7 summary starts '2026, apples:'", sumline.startswith("2026, apples:"), sumline)
+        check("7 replay without a green tip shows the hint",
+              "Enter a green tip date" in page.inner_text("#rpOut"), page.inner_text("#rpOut"))
+        page.fill("#rpGreen", "2026-03-01")
+        page.click("#rpForm button[type=submit]")
+        page.wait_for_function("document.querySelector('#rpSymptoms') && document.querySelector('#rpSymptoms').textContent.includes('Old cankers') || document.querySelector('#rpSymptoms') && document.querySelector('#rpSymptoms').textContent.includes('Canker blight would')")
+        check("7 replay with a green tip shows 'Canker and shoot blight'",
+              "Canker and shoot blight" in page.inner_text("#rpSymptoms"), page.inner_text("#rpSymptoms"))
         check("1 no console or page errors (main flow)", not errs, errs)
         ctx.close()
 
@@ -293,6 +300,7 @@ def main():
         note = page.inner_text("#groups .plant [data-note]")
         check("4 a later first bloom clears petal fall with a note",
               g0["firstBloom"] == "2027-04-25" and g0["petalFall"] is None and page.input_value("#gp-0") == "" and note == "Petal fall cleared for the new season.", [g0, note])
+        check("4 Setup has a green tip field", page.locator("#gt-0").count() == 1)
         check("4 no console or page errors (setup)", not errs, errs)
         ctx.close()
 

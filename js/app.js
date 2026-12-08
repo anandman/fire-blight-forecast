@@ -3,7 +3,7 @@ import { loadSettings, saveSettings, parseOverride, parseSpray } from './store.j
 import { fetchWeather, weatherUrl, WeatherError } from './weather.js';
 import { buildSeason, weatherRange, seasonState, earlierDays } from './season.js';
 import { todayIn, formatDay, validTimeZone } from './dates.js';
-import { esc, card, row, legend, watch, whereLine, symptomLine, reasonsHtml, sourceLine, measuredLine, stationNote, groupWord } from './ui/render.js';
+import { esc, card, row, legend, watch, whereLine, symptomLine, reasonsHtml, sourceLine, measuredLine, stationNote, groupWord, symptomsHtml } from './ui/render.js';
 import { eipChart } from './ui/chart.js';
 import { loadStationDays, withTimeout, sameStation } from './stations/load.js';
 import { usableStation } from './stations/days.js';
@@ -247,6 +247,7 @@ async function renderToday(my) {
   $('earlierSum').textContent = `Earlier this bloom (${earlier.length} day${earlier.length === 1 ? '' : 's'})`;
   $('earlierRows').innerHTML = earlier.map((d, i) => row(d, i)).join('');
   $('watch').innerHTML = watch(season.infections, today, season.lastDataDate);
+  $('symptoms').innerHTML = symptomsHtml(season.symptoms, { today });
   $('todayChart').innerHTML = eipChart(season.series, { measured: Boolean(r.station) });
   // Closed on phones, open on wider screens; after the first time, the member's choice stays.
   if (!chartOpenSet) {

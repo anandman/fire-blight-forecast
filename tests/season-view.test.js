@@ -56,3 +56,12 @@ test('replayRange runs a day before bloom to 30 days after petal fall, clamped t
   assert.deepEqual(replayRange('2026-04-02', '2026-04-23', '2026-12-04'), { start: '2026-04-01', end: '2026-05-23' });
   assert.deepEqual(replayRange('2026-04-02', '2026-04-23', '2026-05-01'), { start: '2026-04-01', end: '2026-05-16' });
 });
+
+test('replayRange starts at a usable green tip, else a day before bloom', () => {
+  assert.deepEqual(replayRange('2026-04-02', '2026-04-23', '2026-12-04', '2026-03-01'), { start: '2026-03-01', end: '2026-05-23' });
+  assert.deepEqual(replayRange('2026-04-02', '2026-04-23', '2026-12-04', null), { start: '2026-04-01', end: '2026-05-23' });
+  assert.deepEqual(replayRange('2026-04-02', '2026-04-23', '2026-12-04'), { start: '2026-04-01', end: '2026-05-23' });
+  assert.deepEqual(replayRange('2026-04-02', '2026-04-23', '2026-12-04', '2026-04-02'), { start: '2026-04-01', end: '2026-05-23' });
+  assert.deepEqual(replayRange('2026-04-02', '2026-04-23', '2026-12-04', '2026-04-05'), { start: '2026-04-01', end: '2026-05-23' });
+  assert.deepEqual(replayRange('2026-04-02', '2026-04-23', '2026-12-04', '2025-11-01'), { start: '2026-04-01', end: '2026-05-23' });
+});

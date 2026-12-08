@@ -65,6 +65,11 @@ a.card{cursor:pointer}
 .look li + li{margin-top:6px}
 .watch .more{margin:6px 0 0;font-weight:700}
 .watch .tip{margin:8px 0 0;font-size:16px;color:var(--soft)}
+#symptoms p,#rpSymptoms p{margin:0}
+#symptoms p + p,#rpSymptoms p + p{margin-top:8px}
+#symptoms h3,#rpSymptoms h3{margin:0 0 8px}
+#symptoms a,#rpSymptoms a{display:inline-block;min-height:48px;line-height:48px}
+#symptoms .tip,#rpSymptoms .tip{margin-top:8px}
 .msg.look{font-weight:700;margin:12px 0 0}
 .plant [data-note]{margin:6px 0 0}
 
