@@ -5,7 +5,8 @@ import { toDays, GOOD_COVERAGE, localDayStart } from './days.js';
 
 const MSG_SETUP = 'Pick your station in Setup';
 const MSG_REACH = "Couldn't reach the station service";
-const COVERAGE_SLACK = 0.02;
+const COVERAGE_SLACK = 0.02; // a day read on its own loses the interval up to the next midnight, so equal days read a touch lower
+// The slack applies only between two good days: a good cached day is never replaced by one that is not good.
 const CHUNK_DAYS = 7; // longest run of local days asked of a source in one call
 
 const cacheKey = (station) => `fbf.station.${station.source}.${station.device.id}`;
@@ -93,7 +94,7 @@ export async function loadStationDays({ station, start, end, today, timeZone }, 
         const prev = date < today ? cache[date] : undefined;
         // A re-read that came back poorer than what is already cached never replaces it.
         // (A little slack: a day read alone lacks the last interval up to the next midnight, a fraction of a percent.)
-        if (prev && day.coverage < prev.coverage - COVERAGE_SLACK) continue;
+        if (prev && (day.coverage < prev.coverage - COVERAGE_SLACK || (prev.coverage >= GOOD_COVERAGE && day.coverage < GOOD_COVERAGE))) continue;
         fresh.set(date, day);
         if (date < today && day.coverage >= GOOD_COVERAGE) { cache[date] = day; changed = true; }
       }

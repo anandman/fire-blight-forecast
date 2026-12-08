@@ -322,3 +322,20 @@ test('a re-read with lower coverage than the cached day keeps the cached day', a
     assert.equal(JSON.parse(storage.getItem(KEY))['2026-06-08'].max, 70);
   } finally { restore(); }
 });
+
+test('a good cached day (0.81) is never replaced by a re-read that is not good (0.79)', async () => {
+  const storage = memStorage({ [KEY]: JSON.stringify({ '2026-06-08': cachedDay('2026-06-08', { coverage: 0.81 }) }) });
+  let calls = 0;
+  const restore = stubSource(async () => { calls += 1; return { readings: readingsFor('2026-06-08', '2026-06-08', { upTo: localDayStart('2026-06-08', LA) + 19 * 3600000 }) }; });
+  try {
+    const out = await loadStationDays(ONE, DEPS(storage));
+    assert.equal(calls, 1);
+    assert.equal(out.days.get('2026-06-08').coverage, 0.81);
+    assert.equal(out.days.get('2026-06-08').max, 70);
+    const cached = JSON.parse(storage.getItem(KEY))['2026-06-08'];
+    assert.equal(cached.coverage, 0.81);
+    assert.equal(cached.hours, null);
+    await loadStationDays(ONE, DEPS(storage));
+    assert.equal(calls, 1);
+  } finally { restore(); }
+});
