@@ -71,7 +71,8 @@ function fillDates(ctx) {
   const first = inp.firstBloom ?? defaultFirst(g, year);
   $('rpFirst').value = first;
   $('rpPetal').value = inp.petalFall ?? addDays(first, 21);
-  $('rpGreen').value = inYear(g.greenTip, year) ?? '';
+  const gt = inYear(g.greenTip, year);
+  $('rpGreen').value = gt && gt <= first && daysBetween(gt, first) <= 120 ? gt : '';
 }
 
 function fillPickers(ctx) {

@@ -320,7 +320,8 @@ test('symptomsHtml: station line only when a date differs from the standard run'
 test('symptomsHtml: null gives the hint, with a Setup link on Today only', () => {
   const h = symptomsHtml(null, { today: '2027-04-13' });
   assert.match(h, /<h3[^>]*>Canker and shoot blight<\/h3>/);
-  assert.match(h, /Add a green tip date in <a href="#setup">Setup<\/a> to see when canker blight and shoot blight are likely to show\./);
+  assert.ok(text(h).includes('Add a green tip date in Setup to see when canker blight and shoot blight are likely to show.'));
+  assert.match(h, /<a class="btn" href="#setup">Go to Setup<\/a>/);
   const r = symptomsHtml(null, { today: '2027-04-13', replay: true });
   assert.ok(r.includes('Enter a green tip date to see canker and shoot blight timing.'));
   assert.ok(!r.includes('href'));
@@ -334,6 +335,20 @@ test('symptomsHtml: replay wording', () => {
 });
 
 test('symptomsHtml escapes dynamic text', () => {
-  const h = symptomsHtml(sym({ greenTip: '<b>x</b>' }), { today: '2027-04-13' });
-  assert.ok(!h.includes('<b>x'));
+  const h = symptomsHtml(sym({ canker: { marginDate: null, date: null, pct: '<i>x</i>' } }), { today: '2027-04-13' });
+  assert.ok(h.includes('&lt;i&gt;x&lt;/i&gt;%'));
+  assert.ok(!h.includes('<i>'));
+});
+
+test('symptomsHtml: margin ahead of today says expected, not became active', () => {
+  const t = text(symptomsHtml(sym({ canker: { marginDate: '2027-04-18', date: null, pct: 80 } }), { today: '2027-04-13' }));
+  assert.ok(t.includes('Old cankers: 80% of the warmth they need to become active again (counted from green tip, Mar 1). Expected around Apr 18 (if the forecast holds).'));
+  assert.ok(!t.includes('became active'));
+});
+
+test('symptomsHtml: shoot blight starting after today is not counting yet', () => {
+  let t = text(symptomsHtml(sym({ shoot: { fromDate: '2027-04-15', date: null, pct: 0 } }), { today: '2027-04-13' }));
+  assert.ok(t.includes('Shoot blight: not counting yet.'));
+  t = text(symptomsHtml(sym({ shoot: { fromDate: '2027-04-13', date: null, pct: 0 } }), { today: '2027-04-13' }));
+  assert.ok(t.includes('Shoot blight: 0% of the way to the first symptoms (counting since Apr 13).'));
 });

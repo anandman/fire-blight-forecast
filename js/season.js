@@ -138,13 +138,17 @@ function sprayLine(spray, eip) {
 }
 
 // The canker and shoot blight view: dates from the model's symptoms and the day numbers on the last day with weather.
-function symptomsView(eff, n, greenTip, model, measured) {
+function symptomsView(eff, n, greenTip, model, measured, today) {
   const date = (i) => (i === null ? null : eff[i].date);
-  const sy = model.symptoms, last = model.days[n - 1];
-  const shootPct = sy.sbsFrom === n - 1 ? 0 : typeof last.sbs === 'number' && sy.sbsDay !== n - 1 ? last.sbs : null;
+  const sy = model.symptoms;
+  // The percentages are as of today (or the last day with weather, when that is earlier); dates come from the whole series.
+  let k = 0;
+  for (let i = 0; i < n; i++) if (eff[i].date <= today) k = i;
+  const last = model.days[k];
+  const shootPct = sy.sbsFrom === k ? 0 : typeof last.sbs === 'number' && sy.sbsDay !== k ? last.sbs : null;
   return {
     greenTip,
-    through: eff[n - 1].date,
+    through: eff[k].date,
     canker: { marginDate: date(sy.cmsDay), date: date(sy.cbsDay), pct: typeof last.cbs === 'number' ? last.cbs : null },
     shoot: { fromDate: date(sy.sbsFrom), date: date(sy.sbsDay), pct: shootPct },
     station: measured ? { cankerDate: date(measured.symptoms.cbsDay), shootDate: date(measured.symptoms.sbsDay) } : null,
@@ -235,6 +239,6 @@ export function buildSeason({ weather, group, overrides = {}, today, station }) 
     date: d.date, eip: d.eip, eipMeasured: d.eipMeasured,
     spray: d.spray !== null, infection: d.risk === 'inf', forecast: d.isForecast,
   }));
-  const symptoms = gtIndex < 0 ? null : symptomsView(eff, n, gtDate, model, measured);
+  const symptoms = gtIndex < 0 ? null : symptomsView(eff, n, gtDate, model, measured, today);
   return { days, infections, lastDataDate, status, series, symptoms };
 }

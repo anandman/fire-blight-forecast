@@ -434,6 +434,18 @@ test('buildSeason symptoms: shoot pct is 0 on its start day and the day number a
   assert.equal(symptomSeason(32, { greenTip: '2027-03-01' }).run().symptoms.shoot.pct, 10);
 });
 
+test('buildSeason symptoms: percentages are as of today, dates cover the forecast days', () => {
+  const t = symptomSeason(32, { greenTip: '2027-03-01' });
+  const atToday = t.run({ today: t.d(24) }).symptoms; // 7 days of weather past today
+  const direct = symptomSeason(25, { greenTip: '2027-03-01' }).run().symptoms;
+  assert.equal(atToday.canker.pct, direct.canker.pct);
+  assert.equal(atToday.canker.pct, 49);
+  assert.equal(atToday.through, t.d(24));
+  assert.equal(atToday.canker.marginDate, t.d(19));
+  assert.equal(atToday.canker.date, t.d(30));
+  assert.equal(atToday.shoot.pct, null);
+});
+
 test('buildSeason symptoms: station run gives the measured dates', () => {
   const t = symptomSeason(45, { greenTip: '2027-03-01' });
   const station = new Map(); // no good station days: measured run equals the standard one

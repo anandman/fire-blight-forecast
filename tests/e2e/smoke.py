@@ -268,9 +268,9 @@ def main():
               "Enter a green tip date" in page.inner_text("#rpOut"), page.inner_text("#rpOut"))
         page.fill("#rpGreen", "2026-03-01")
         page.click("#rpForm button[type=submit]")
-        page.wait_for_function("document.querySelector('#rpSymptoms') && document.querySelector('#rpSymptoms').textContent.includes('Old cankers') || document.querySelector('#rpSymptoms') && document.querySelector('#rpSymptoms').textContent.includes('Canker blight would')")
+        page.wait_for_function("document.querySelector('#rpSymptoms') && /would have shown|Old cankers/.test(document.querySelector('#rpSymptoms').textContent)")
         check("7 replay with a green tip shows 'Canker and shoot blight'",
-              "Canker and shoot blight" in page.inner_text("#rpSymptoms"), page.inner_text("#rpSymptoms"))
+              "Canker and shoot blight" in page.inner_text("#rpSymptoms") and ("would have shown" in page.inner_text("#rpSymptoms") or "Old cankers" in page.inner_text("#rpSymptoms")), page.inner_text("#rpSymptoms"))
         check("1 no console or page errors (main flow)", not errs, errs)
         ctx.close()
 
