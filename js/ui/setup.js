@@ -2,6 +2,7 @@
 import { searchPlaces } from '../weather.js';
 import { validateGroup, newSeasonEdit } from '../store.js';
 import { validTimeZone, formatDay } from '../dates.js';
+import { greenTipIgnored, GREEN_TIP_MAX_DAYS } from '../season.js';
 import { esc } from './render.js';
 import { showStationSetup } from './station-setup.js';
 
@@ -170,6 +171,9 @@ export function spraysHtml(g, today) {
   return `<p class="note sprays" style="margin-bottom:4px">Sprays:</p><ul class="spraylist">${items}</ul>`;
 }
 
+// One short line when a saved green tip is left out of the timing because it is last season's.
+const ignoredNote = (g) => (greenTipIgnored(g) ? `Green tip isn't used: it is more than ${GREEN_TIP_MAX_DAYS} days before first bloom.` : '');
+
 function groupHtml(g, i, many, today) {
   const crop = (c, word) => `<button type="button" data-crop="${c}" aria-pressed="${g.crop === c}">${word}</button>`;
   return `<div class="plant" data-id="${esc(g.id)}">
@@ -181,7 +185,7 @@ function groupHtml(g, i, many, today) {
     <div><label for="gp-${i}">Petal fall</label><input id="gp-${i}" type="date" data-f="petalFall" value="${esc(g.petalFall ?? '')}" aria-describedby="gph-${i} ge-${i}"><span class="src" id="gph-${i}">When the last tree drops its petals. Leave blank while still blooming</span></div>
   </div>
   <span class="err" id="ge-${i}" role="alert"></span>
-  <p class="note" data-note role="status"></p>
+  <p class="note" data-note role="status">${esc(ignoredNote(g))}</p>
   ${spraysHtml(g, today)}
   ${many ? '<div class="pick" style="margin-top:12px"><button class="btn" type="button" data-remove>Remove this group</button></div>' : ''}
 </div>`;
@@ -208,15 +212,19 @@ function onGroupInput(e) {
   const cand = edit.group;
   const msg = validateGroup(cand);
   const note = box.querySelector('[data-note]');
-  if (edit.cleared) {
+  if (edit.cleared && field === 'greenTip') {
+    box.querySelector('[data-f="firstBloom"]').value = '';
+    box.querySelector('[data-f="petalFall"]').value = '';
+    note.textContent = "The old bloom dates were last season's and have been cleared.";
+  } else if (edit.cleared) {
     box.querySelector('[data-f="petalFall"]').value = '';
     note.textContent = 'Petal fall cleared for the new season.';
   } else if (field !== 'name') {
-    note.textContent = '';
+    note.textContent = ignoredNote(cand);
   }
   box.querySelector('.err').textContent = msg ?? '';
-  // Mark only the field the message is about: the name, or petal fall for the date order.
-  const bad = !msg ? null : cand.name === '' ? 'name' : 'petalFall';
+  // Mark only the field the message is about: the name, green tip, or petal fall for the date order.
+  const bad = !msg ? null : cand.name === '' ? 'name' : msg.startsWith('Green tip') ? 'greenTip' : 'petalFall';
   box.querySelectorAll('input[data-f]').forEach((inp) => {
     if (inp.dataset.f === bad) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid');
   });

@@ -437,3 +437,20 @@ test('moth biofix: exactly three entries, real dates kept, anything else null; o
   assert.deepEqual(loadSettings(stored({ ...DEFAULTS, moth: 3 })).moth.biofix, [null, null, null]);
   assert.equal(loadSettings(stored(old)).version, 1);
 });
+
+test('newSeasonEdit: next year\'s green tip clears last season\'s first bloom and petal fall', () => {
+  const g = { id: 'g', name: 'Apples', crop: 'apple', greenTip: '2027-03-01', firstBloom: '2026-04-02', petalFall: '2026-04-25' };
+  assert.equal(validateGroup(g), 'Green tip is after first bloom');
+  const edit = newSeasonEdit(g, 'greenTip');
+  assert.deepEqual(edit, { group: { ...g, firstBloom: null, petalFall: null }, cleared: true });
+  assert.equal(validateGroup(edit.group), null);
+});
+
+test('newSeasonEdit: a green tip after first bloom in the same year is still refused', () => {
+  const g = { id: 'g', name: 'Apples', crop: 'apple', greenTip: '2027-04-10', firstBloom: '2027-04-02', petalFall: null };
+  assert.deepEqual(newSeasonEdit(g, 'greenTip'), { group: g, cleared: false });
+  assert.equal(validateGroup(newSeasonEdit(g, 'greenTip').group), 'Green tip is after first bloom');
+  // editing another field never clears the bloom dates because of the green tip
+  const stale = { ...g, greenTip: '2027-03-01', firstBloom: '2026-04-02' };
+  assert.deepEqual(newSeasonEdit(stale, 'petalFall'), { group: stale, cleared: false });
+});

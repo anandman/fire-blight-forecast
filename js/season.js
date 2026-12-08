@@ -15,7 +15,7 @@ const has = (v) => v !== null && v !== undefined && !Number.isNaN(v);
 const fmtF = (x) => String(roundHalfEven1(x));
 const inches = (x) => x.toFixed(2);
 
-const GREEN_TIP_MAX_DAYS = 120;
+export const GREEN_TIP_MAX_DAYS = 120;
 
 // The group's green tip date when it can drive the canker and shoot blight clocks: first bloom is set, green tip is
 // not after it and at most 120 days before it (an older date is last season's). Otherwise null.
@@ -23,6 +23,12 @@ export function usableGreenTip(group) {
   const gt = group?.greenTip, fb = group?.firstBloom;
   if (!gt || !fb || gt > fb || daysBetween(gt, fb) > GREEN_TIP_MAX_DAYS) return null;
   return gt;
+}
+
+// True when a saved green tip is being left out because it is more than 120 days before first bloom.
+export function greenTipIgnored(group) {
+  const gt = group?.greenTip, fb = group?.firstBloom;
+  return Boolean(gt && fb && gt <= fb && daysBetween(gt, fb) > GREEN_TIP_MAX_DAYS);
 }
 
 /**

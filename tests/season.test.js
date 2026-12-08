@@ -467,3 +467,13 @@ test('buildSeason without a green tip is the same as before, apart from symptoms
   assert.deepEqual(withTip, rest);
   assert.ok(rest.days.length === 45 && rest.days[0].stage === 'before');
 });
+
+test('greenTipIgnored: a saved green tip more than 120 days before first bloom is ignored', async () => {
+  const { greenTipIgnored, GREEN_TIP_MAX_DAYS } = await import('../js/season.js');
+  assert.equal(GREEN_TIP_MAX_DAYS, 120);
+  assert.equal(greenTipIgnored({ greenTip: '2026-11-01', firstBloom: '2027-04-02' }), true);
+  assert.equal(greenTipIgnored({ greenTip: '2027-03-01', firstBloom: '2027-04-02' }), false);
+  assert.equal(greenTipIgnored({ greenTip: '2027-04-10', firstBloom: '2027-04-02' }), false); // an error, not "ignored"
+  assert.equal(greenTipIgnored({ greenTip: null, firstBloom: '2027-04-02' }), false);
+  assert.equal(greenTipIgnored({ greenTip: '2026-11-01', firstBloom: null }), false);
+});

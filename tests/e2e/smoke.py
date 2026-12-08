@@ -319,6 +319,22 @@ def main():
         check("4 a later first bloom clears petal fall with a note",
               g0["firstBloom"] == "2027-04-25" and g0["petalFall"] is None and page.input_value("#gp-0") == "" and note == "Petal fall cleared for the new season.", [g0, note])
         check("4 Setup has a green tip field", page.locator("#gt-0").count() == 1)
+        page.fill("#gt-0", "2027-05-01")
+        check("4 a green tip after first bloom is refused and marks the Green tip field",
+              page.inner_text("#ge-0") == "Green tip is after first bloom" and page.get_attribute("#gt-0", "aria-invalid") == "true"
+              and page.get_attribute("#gp-0", "aria-invalid") is None, page.inner_text("#ge-0"))
+        page.fill("#gt-0", "2026-11-01")
+        note = page.inner_text("#groups .plant [data-note]")
+        check("4 a green tip over 120 days before first bloom says it isn't used",
+              note == "Green tip isn't used: it is more than 120 days before first bloom." and page.get_attribute("#gt-0", "aria-invalid") is None, note)
+        page.fill("#gt-0", "2028-03-01")
+        g0 = page.evaluate("JSON.parse(localStorage.getItem('fbf.settings')).groups[0]")
+        note = page.inner_text("#groups .plant [data-note]")
+        check("4 next year's green tip saves and clears last season's bloom dates, with a note",
+              g0["greenTip"] == "2028-03-01" and g0["firstBloom"] is None and g0["petalFall"] is None and page.input_value("#gb-0") == ""
+              and page.inner_text("#ge-0") == "" and note == "The old bloom dates were last season's and have been cleared.", [g0, note])
+        page.fill("#gt-0", "")
+        page.fill("#gb-0", "2027-04-25")
         check("4 no console or page errors (setup)", not errs, errs)
         ctx.close()
 
