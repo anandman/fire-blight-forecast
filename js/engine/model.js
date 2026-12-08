@@ -4,16 +4,19 @@
 // A day may carry `spray` (efficacy %, 0 < E <= 100); output days carry `sprayed`
 // (true when the model applied that day's spray: a sprayed day inside bloom, not a 24F kill day)
 // and, on those days, `eipBefore` (the day's EIP before the spray reduced it).
+// With opts.greenTip (a day index) predict also runs the canker and shoot blight clocks (docs/model-rules.md section 6):
+// output days gain `cbs` (canker margin / canker blight count) and `sbs` (shoot blight count), and the result gains `symptoms`.
 import { singleSine, degreeHours, roundHalfEven, roundHalfEven1, DD40, DD65, DD55 } from './heat.js';
 
 export const RULES = {
   HIGH_EIP: 100, INFECT_T: 60, COOL_MAX: 65, FREEZE_MIN: 32,
   KILL_MIN: 24, NO_ADJUST_EIP: 200, DH_FULL: 198, BBS_DD: 103,
+  CMS_DD: 196, CBS_DD: 103, SBS_DD: 103, VECTOR_DD40: 675,
 };
 
 const eipOf = (dd) => roundHalfEven((100 * degreeHours(dd)) / RULES.DH_FULL);
 
-export function predict(days, crop) {
+export function predict(days, crop, opts = {}) {
   const n = days.length;
   const windowDD = crop === 'pear' ? 120 : 80;
   for (const d of days) {
@@ -26,7 +29,7 @@ export function predict(days, crop) {
     eip: 0, ch: null, ws: null, dd40: dd40[i], dh65: degreeHours(dd65[i]),
     flags: null, risk: null, bhwtr: '-',
     avg: roundHalfEven1((d.max + d.min) / 2),
-    cool: false, freeze: false, kill: false, sprayed: false,
+    cool: false, freeze: false, kill: false, sprayed: false, cbs: null, sbs: null,
   }));
 
   let c = 0; // cool-day counter, never reset between days (2.7 quirk)
@@ -140,5 +143,38 @@ export function predict(days, crop) {
       clocks.push({ dd: 0, done: false, inf });
     }
   }
-  return { days: out, infections };
+
+  // Canker and shoot blight (section 6): only with a green tip day.
+  const symptoms = { cmsDay: null, cbsDay: null, sbsFrom: null, sbsDay: null };
+  const gt = opts.greenTip;
+  if (Number.isInteger(gt) && gt >= 0 && gt < n) {
+    // Sum dd55 from `start`; label each day with its percent until it reaches 100. Returns that day or null.
+    const count = (start, target, field, label) => {
+      let sum = 0;
+      for (let i = start; i < n; i++) {
+        sum += dd55[i];
+        const pct = roundHalfEven((100 * sum) / target);
+        if (pct < 100) { out[i][field] = pct; continue; }
+        out[i][field] = label ?? pct;
+        return i;
+      }
+      return null;
+    };
+    symptoms.cmsDay = count(gt, RULES.CMS_DD, 'cbs', 'CMS');
+    if (symptoms.cmsDay !== null) symptoms.cbsDay = count(symptoms.cmsDay + 1, RULES.CBS_DD, 'cbs', 'CBS');
+
+    const symptomDays = infections.map((x) => x.symptomsDay).filter((x) => x !== null);
+    if (symptoms.cbsDay !== null) symptomDays.push(symptoms.cbsDay);
+    if (symptomDays.length) {
+      const first = Math.min(...symptomDays);
+      const vectorDD = opts.vectorDD ?? RULES.VECTOR_DD40;
+      let heat = 0;
+      for (let i = gt; i < n; i++) {
+        heat += dd40[i];
+        if (i >= first && heat >= vectorDD && out[i].avg >= RULES.INFECT_T) { symptoms.sbsFrom = i; break; }
+      }
+      if (symptoms.sbsFrom !== null) symptoms.sbsDay = count(symptoms.sbsFrom + 1, RULES.SBS_DD, 'sbs', null);
+    }
+  }
+  return { days: out, infections, symptoms };
 }

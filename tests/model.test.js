@@ -198,3 +198,42 @@ test('mixed days: days without heat use the sine', () => {
   assert.equal(a[0].dh65, b[0].dh65);
   assert.equal(a[2].dh65, b[2].dh65);
 });
+
+// Canker and shoot blight clocks (the file's `mk` takes [max, min] pairs, so this helper has its own name).
+const mkDays = (n, max, min, extra) => Array.from({ length: n }, () => ({ max, min, wet: 0, stage: 'none', ...extra }));
+
+test('canker and shoot blight clocks, constant 75/55 days', () => {
+  const r = predict(mkDays(45, 75, 55), 'apple', { greenTip: 0 });
+  const cbs = r.days.map((d) => d.cbs), sbs = r.days.map((d) => d.sbs);
+  assert.deepEqual([cbs[0], cbs[18], cbs[19], cbs[20], cbs[29], cbs[30], cbs[31]], [5, 97, 'CMS', 10, 97, 'CBS', null]);
+  assert.deepEqual(r.symptoms, { cmsDay: 19, cbsDay: 30, sbsFrom: 30, sbsDay: 41 });
+  assert.deepEqual([sbs[30], sbs[31], sbs[40], sbs[41], sbs[42]], [null, 10, 97, 107, null]);
+});
+test('the insect threshold holds shoot blight back', () => {
+  const r = predict(mkDays(60, 75, 55), 'apple', { greenTip: 0, vectorDD: 1000 });
+  assert.equal(r.symptoms.sbsFrom, 39); assert.equal(r.days[40].sbs, 10); assert.equal(r.symptoms.sbsDay, 50);
+});
+test('a cool average holds the shoot blight start', () => {
+  const days = mkDays(50, 75, 55); for (let i = 30; i <= 33; i++) days[i] = { ...days[i], max: 64, min: 55 };
+  const r = predict(days, 'apple', { greenTip: 0 });
+  assert.equal(r.symptoms.cbsDay, 30); assert.equal(r.symptoms.sbsFrom, 34); assert.equal(r.days[35].sbs, 10);
+});
+test('blossom blight symptoms can start shoot blight before canker blight', () => {
+  const days = mkDays(60, 80, 60).map((d, i) => (i >= 5 ? { ...d, stage: 'bloom', wet: 0.2 } : d));
+  const r = predict(days, 'apple', { greenTip: 0, vectorDD: 100 });
+  const first = Math.min(...r.infections.map((x) => x.symptomsDay).filter((x) => x !== null));
+  assert.ok(first < r.symptoms.cbsDay); assert.equal(r.symptoms.sbsFrom, first);
+});
+test('no green tip: no canker or shoot blight output', () => {
+  for (const opts of [undefined, {}, { greenTip: null }, { greenTip: -1 }, { greenTip: 99 }, { greenTip: 1.5 }]) {
+    const r = predict(mkDays(10, 75, 55), 'apple', opts);
+    assert.deepEqual(r.symptoms, { cmsDay: null, cbsDay: null, sbsFrom: null, sbsDay: null });
+    assert.ok(r.days.every((d) => d.cbs === null && d.sbs === null));
+  }
+});
+test('green tip later in the series, and station heat is used', () => {
+  const a = predict(mkDays(30, 75, 55), 'apple', { greenTip: 5 });
+  assert.equal(a.days[4].cbs, null); assert.equal(a.days[5].cbs, 5); assert.equal(a.symptoms.cmsDay, 24);
+  const b = predict(mkDays(30, 75, 55, { heat: { dd40: 25, dd65: 0, dd55: 20 } }), 'apple', { greenTip: 0 });
+  assert.equal(b.symptoms.cmsDay, 9);
+});
