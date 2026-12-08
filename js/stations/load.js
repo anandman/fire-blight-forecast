@@ -55,7 +55,7 @@ export async function loadStationDays({ station, start, end, today, timeZone }, 
   if (source.id === 'file') return { days: inRange(cache, dates), error: null };
 
   // Finished days with a good record are never refetched; today (still in progress) always is.
-  const missing = dates.filter((d) => d >= today || !cache[d] || cache[d].coverage < GOOD_COVERAGE);
+  const missing = dates.filter((d) => d >= today || !cache[d] || cache[d].coverage < GOOD_COVERAGE || !Array.isArray(cache[d].hours));
   // Runs of missing days, cut into chunks of at most CHUNK_DAYS whole local days. The cache is written after each
   // chunk, so a failure late in a first-season load keeps what was already read.
   const spans = [];

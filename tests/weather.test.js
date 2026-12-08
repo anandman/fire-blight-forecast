@@ -113,3 +113,51 @@ test('searchPlaces maps geocoding results to labels', async () => {
   assert.equal(calls[0], 'https://geocoding-api.open-meteo.com/v1/search?name=Sebastopol&count=5&countryCode=US');
   assert.deepEqual(await searchPlaces('zzzz', { fetchFn: okFetch({ generationtime_ms: 1 }) }), []);
 });
+
+// ---- hourly temperatures (chill) ----
+import { hourlyUrl, fetchHourly } from '../js/weather.js';
+
+const HSAMPLE = {
+  timezone: 'America/Los_Angeles',
+  hourly: { time: ['2026-11-01T00:00', '2026-11-01T01:00', '2026-11-01T02:00'], temperature_2m: [50.1, null, 48] },
+};
+const HP = { lat: 38.42435, lon: -122.71863, start: '2026-11-01', end: '2026-11-02' };
+
+test('hourlyUrl asks the historical forecast API for hourly Fahrenheit', () => {
+  const u = new URL(hourlyUrl(HP));
+  assert.equal(u.origin, 'https://historical-forecast-api.open-meteo.com');
+  assert.equal(u.pathname, '/v1/forecast');
+  assert.equal(u.searchParams.get('latitude'), '38.42435');
+  assert.equal(u.searchParams.get('longitude'), '-122.71863');
+  assert.equal(u.searchParams.get('hourly'), 'temperature_2m');
+  assert.equal(u.searchParams.get('temperature_unit'), 'fahrenheit');
+  assert.equal(u.searchParams.get('timezone'), 'auto');
+  assert.equal(u.searchParams.get('start_date'), '2026-11-01');
+  assert.equal(u.searchParams.get('end_date'), '2026-11-02');
+});
+
+test('fetchHourly returns hours with null for gaps, and caches', async () => {
+  const calls = [];
+  const cache = memCache();
+  const r = await fetchHourly(HP, { fetchFn: okFetch(HSAMPLE, calls), cache, now: () => 1000 });
+  assert.deepEqual(r.hours, [
+    { t: '2026-11-01T00:00', temp: 50.1 }, { t: '2026-11-01T01:00', temp: null }, { t: '2026-11-01T02:00', temp: 48 },
+  ]);
+  assert.equal(r.timezone, 'America/Los_Angeles');
+  assert.equal(r.fetchedAt, 1000);
+  assert.equal(r.stale, false);
+  const again = await fetchHourly(HP, { fetchFn: okFetch(HSAMPLE, calls), cache, now: () => 2000 });
+  assert.equal(calls.length, 1);
+  assert.equal(again.stale, false);
+});
+
+test('fetchHourly serves stale data when the refresh fails, and throws WeatherError with no cache', async () => {
+  const cache = memCache();
+  await fetchHourly(HP, { fetchFn: okFetch(HSAMPLE), cache, now: () => 0 });
+  const failing = async () => { throw new Error('offline'); };
+  const stale = await fetchHourly(HP, { fetchFn: failing, cache, now: () => 2 * 3600 * 1000 });
+  assert.equal(stale.stale, true);
+  assert.equal(stale.hours.length, 3);
+  await assert.rejects(fetchHourly(HP, { fetchFn: failing, cache: memCache() }), WeatherError);
+  await assert.rejects(fetchHourly(HP, { fetchFn: async () => ({ ok: true, json: async () => ({ error: true, reason: 'x' }) }), cache: memCache() }), WeatherError);
+});

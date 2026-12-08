@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toDays, GOOD_COVERAGE, goodDayCount, usableStation } from '../js/stations/days.js';
+import { toDays, GOOD_COVERAGE, goodDayCount, usableStation, localDayStart } from '../js/stations/days.js';
 import { singleSine } from '../js/engine/heat.js';
 import { STS_READINGS } from './fixtures/stations/sts-2026-03-30.js';
 
@@ -141,4 +141,41 @@ test('goodDayCount and usableStation: only days with good coverage make a statio
   assert.equal(goodDayCount(null), 0);
   assert.equal(usableStation(undefined), undefined);
   assert.equal(usableStation(new Map()), undefined);
+});
+
+// ---- hourly means (chill) ----
+test('hours: mean of the usable temperatures in each local hour, null where none', () => {
+  const LAZ = 'America/Los_Angeles';
+  const t0 = localDayStart('2026-11-10', LAZ);
+  const H = 3600000;
+  const days = toDays([
+    { t: t0 + 5 * H + 0, tempF: 40 },
+    { t: t0 + 5 * H + 20 * 60000, tempF: 45 },
+    { t: t0 + 5 * H + 40 * 60000, tempHiF: 50, tempLoF: 44 },
+    { t: t0 + 7 * H, tempF: 52.5 },
+    { t: t0 + 9 * H, tempF: null },
+  ], LAZ);
+  const h = days.get('2026-11-10').hours;
+  assert.equal(h.length, 24);
+  assert.equal(h[5], (40 + 45 + 47) / 3);
+  assert.equal(h[7], 52.5);
+  assert.equal(h[6], null);
+  assert.equal(h[9], null);
+  assert.equal(h[0], null);
+});
+
+test('hours: daylight-saving days repeat or skip a local hour', () => {
+  const LAZ = 'America/Los_Angeles';
+  const H = 3600000;
+  // fall back 2026-11-01: local 01:00 happens twice
+  const t0 = localDayStart('2026-11-01', LAZ);
+  const fall = toDays([{ t: t0 + 1 * H, tempF: 50 }, { t: t0 + 2 * H, tempF: 60 }, { t: t0 + 3 * H, tempF: 40 }], LAZ).get('2026-11-01').hours;
+  assert.equal(fall[1], 55);
+  assert.equal(fall[2], 40);
+  // spring forward 2026-03-08: local 02:00 is skipped
+  const s0 = localDayStart('2026-03-08', LAZ);
+  const spring = toDays([{ t: s0 + 1 * H, tempF: 50 }, { t: s0 + 2 * H, tempF: 52 }], LAZ).get('2026-03-08').hours;
+  assert.equal(spring[1], 50);
+  assert.equal(spring[2], null);
+  assert.equal(spring[3], 52);
 });

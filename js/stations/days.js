@@ -75,6 +75,7 @@ function nextDate(iso) {
 }
 
 const usableTemp = (r) => (Number.isFinite(r.tempF) ? r.tempF : Number.isFinite(r.tempHiF) && Number.isFinite(r.tempLoF) ? (r.tempHiF + r.tempLoF) / 2 : null);
+const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 const num = (x) => (Number.isFinite(x) ? x : null);
 
 // Degree-hours above a base (temperature capped at 90F) over a linear piece from (t0,T0) to (t1,T1).
@@ -84,7 +85,7 @@ export function toDays(readings, timeZone) {
   const sorted = [...readings].filter((r) => Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
   const acc = new Map();
   const get = (date) => {
-    if (!acc.has(date)) acc.set(date, { date, max: -Infinity, min: Infinity, rain: 0, hasRain: false, wetMs: 0, hasWet: false, intMs: 0, dh: { dd40: 0, dd65: 0, dd55: 0 }, n: 0 });
+    if (!acc.has(date)) acc.set(date, { date, max: -Infinity, min: Infinity, rain: 0, hasRain: false, wetMs: 0, hasWet: false, intMs: 0, hourly: Array.from({ length: 24 }, () => []), dh: { dd40: 0, dd65: 0, dd55: 0 }, n: 0 });
     return acc.get(date);
   };
   const keys = sorted.map((r) => localDate(r.t, timeZone));
@@ -92,6 +93,8 @@ export function toDays(readings, timeZone) {
   sorted.forEach((r, i) => {
     const a = get(keys[i]);
     a.n += 1;
+    const temp = usableTemp(r);
+    if (temp != null) a.hourly[localParts(r.t, timeZone).hour].push(temp);
     if (Number.isFinite(r.rainIn)) { a.rain += r.rainIn; a.hasRain = true; }
     const hi = num(r.tempHiF) ?? num(r.tempF);
     const lo = num(r.tempLoF) ?? num(r.tempF);
@@ -143,6 +146,8 @@ export function toDays(readings, timeZone) {
       coverage: Math.min(1, a.intMs / dayMs),
       heat: { dd40: roundHalfEven(a.dh.dd40 / 24), dd65: roundHalfEven(a.dh.dd65 / 24), dd55: roundHalfEven(a.dh.dd55 / 24) },
       n: a.n,
+      // Mean usable temperature of each local hour (index = hour 0-23), null where nothing was read.
+      hours: a.hourly.map((v) => (v.length ? mean(v) : null)),
     });
   }
   return days;

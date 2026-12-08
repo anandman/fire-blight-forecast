@@ -78,7 +78,7 @@ test('second call makes no request for cached days (only today)', async () => {
 });
 
 test('missing finished days are grouped into spans; span ending before today ends 1 ms before next midnight', async () => {
-  const day = (date) => ({ date, max: 70, min: 50, rain: 0, dew: false, coverage: 1, heat: { dd40: 1, dd65: 0, dd55: 0 }, n: 288 });
+  const day = (date) => ({ date, max: 70, min: 50, rain: 0, dew: false, coverage: 1, heat: { dd40: 1, dd65: 0, dd55: 0 }, n: 288, hours: Array(24).fill(60) });
   const storage = memStorage({ 'fbf.station.ambient.AA:BB': JSON.stringify({ '2026-06-08': day('2026-06-08') }) });
   const r = rig({ storage });
   try {
@@ -127,7 +127,7 @@ test('refreshed creds are saved, also when a later span fails', async () => {
     assert.deepEqual(r.saved, [{ refreshToken: 'new' }]);
   } finally { r.restore(); }
 
-  const storage = memStorage({ 'fbf.station.ambient.AA:BB': JSON.stringify({ '2026-06-08': { date: '2026-06-08', coverage: 1 } }) });
+  const storage = memStorage({ 'fbf.station.ambient.AA:BB': JSON.stringify({ '2026-06-08': { date: '2026-06-08', coverage: 1, hours: Array(24).fill(60) } }) });
   const source = SOURCES.find((s) => s.id === 'ambient');
   const original = source.fetchReadings;
   let n = 0;
@@ -252,4 +252,25 @@ test('a range of 7 days or fewer is still one call', async () => {
     await loadStationDays(...r.args({ start: '2026-06-04' }));
     assert.equal(r.calls.length, 1);
   } finally { r.restore(); }
+});
+
+test('a cached day without hours counts as missing and is read again; file source just returns it', async () => {
+  const r = rig();
+  try {
+    await loadStationDays(...r.args());
+    const key = 'fbf.station.ambient.AA:BB';
+    const cached = JSON.parse(r.storage.getItem(key));
+    assert.ok(Array.isArray(cached['2026-06-08'].hours) && cached['2026-06-08'].hours.length === 24);
+    delete cached['2026-06-08'].hours;
+    r.storage.setItem(key, JSON.stringify(cached));
+    r.calls.length = 0;
+    const out = await loadStationDays(...r.args());
+    assert.equal(r.calls.length, 2); // 2026-06-08 and today, not adjacent
+    assert.equal(r.calls[0].startMs, localDayStart('2026-06-08', LA));
+    assert.equal(out.days.get('2026-06-08').hours.length, 24);
+  } finally { r.restore(); }
+  const storage = memStorage({ 'fbf.station.file.import': JSON.stringify({ '2026-06-08': { date: '2026-06-08', coverage: 1, n: 3 } }) });
+  const station = { source: 'file', creds: {}, device: { id: 'import', label: 'My file' } };
+  const out = await loadStationDays({ station, start: '2026-06-08', end: '2026-06-08', today: TODAY, timeZone: LA }, { storage });
+  assert.equal(out.days.get('2026-06-08').hours, undefined);
 });

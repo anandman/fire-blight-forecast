@@ -14,6 +14,7 @@ const defaults = () => ({
   selectedGroupId: 'apples',
   overrides: {},
   station: null,
+  chill: { start: '11-01' },
 });
 
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -36,6 +37,15 @@ const isIsoDate = (x) => {
   const [y, m, d] = x.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) === x;
 };
+
+const DEFAULT_CHILL_START = '11-01';
+
+// 'MM-DD' naming a real day (02-29 allowed); anything else is the default.
+function sanitizeChill(c) {
+  const s = isObject(c) ? c.start : null;
+  const ok = typeof s === 'string' && /^\d{2}-\d{2}$/.test(s) && isIsoDate(`2024-${s}`);
+  return { start: ok ? s : DEFAULT_CHILL_START };
+}
 
 // Bad entries are dropped; a repeated date keeps the last one; the result is sorted by date.
 function sanitizeSprays(list) {
@@ -95,6 +105,7 @@ function sanitize(parsed) {
     selectedGroupId: selected,
     overrides: isObject(parsed.overrides) ? parsed.overrides : {},
     station: sanitizeStation(parsed.station),
+    chill: sanitizeChill(parsed.chill),
   };
 }
 

@@ -37,8 +37,8 @@ export function parseWeather(json) {
 
 const defaultCache = () => globalThis.sessionStorage;
 
-export async function fetchWeather(params, { fetchFn = globalThis.fetch?.bind(globalThis), cache = defaultCache(), now = Date.now } = {}) {
-  const url = weatherUrl(params);
+// Fetch with the session cache: fresh entries are served as they are, a failed refresh falls back to the stale entry.
+async function cachedFetch(url, parse, { fetchFn = globalThis.fetch?.bind(globalThis), cache = defaultCache(), now = Date.now } = {}) {
   let cached = null;
   try {
     const raw = cache?.getItem(url);
@@ -52,7 +52,7 @@ export async function fetchWeather(params, { fetchFn = globalThis.fetch?.bind(gl
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     if (json.error) throw new Error(json.reason || 'error');
-    const data = parseWeather(json);
+    const data = parse(json);
     const fetchedAt = now();
     try { cache?.setItem(url, JSON.stringify({ fetchedAt, data })); } catch { /* storage full or unavailable */ }
     return { ...data, fetchedAt, stale: false };
@@ -60,6 +60,32 @@ export async function fetchWeather(params, { fetchFn = globalThis.fetch?.bind(gl
     if (cached) return { ...cached.data, fetchedAt: cached.fetchedAt, stale: true };
     throw new WeatherError();
   }
+}
+
+export function fetchWeather(params, deps) {
+  return cachedFetch(weatherUrl(params), parseWeather, deps);
+}
+
+// Hourly temperatures (Fahrenheit, local time) for the chill models.
+export function hourlyUrl({ lat, lon, start, end }) {
+  return (
+    'https://historical-forecast-api.open-meteo.com/v1/forecast?' +
+    `latitude=${lat.toFixed(5)}&longitude=${lon.toFixed(5)}` +
+    '&hourly=temperature_2m&temperature_unit=fahrenheit&timezone=auto' +
+    `&start_date=${start}&end_date=${end}`
+  );
+}
+
+export function parseHourly(json) {
+  const h = json.hourly;
+  return {
+    hours: h.time.map((t, i) => ({ t, temp: h.temperature_2m[i] ?? null })),
+    timezone: json.timezone,
+  };
+}
+
+export function fetchHourly(params, deps) {
+  return cachedFetch(hourlyUrl(params), parseHourly, deps);
 }
 
 export async function searchPlaces(name, { fetchFn = globalThis.fetch?.bind(globalThis) } = {}) {
