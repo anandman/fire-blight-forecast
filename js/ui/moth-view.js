@@ -193,13 +193,7 @@ export async function showMoth(ctx) {
     const el = $('mtProgress');
     if (my === run && el) el.textContent = `Reading your station… ${done} of ${total}`;
   };
-  ctx.state.onStationProgress = cb;
-  let stn;
-  try {
-    stn = await ctx.getStation({ start: range.start, end: range.end < today ? range.end : today }, today);
-  } finally {
-    if (ctx.state.onStationProgress === cb) ctx.state.onStationProgress = null;
-  }
+  const stn = await ctx.getStation({ start: range.start, end: range.end < today ? range.end : today }, today, cb);
   if (my !== run) return;
   let result = fromService;
   try {

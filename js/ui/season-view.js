@@ -114,11 +114,11 @@ async function go(ctx) {
     const w = await ctx.getWeather({ lat: loc.lat, lon: loc.lon, start, end, today });
     if (my !== run) return;
     // The station's days for that range, where it has them (cached on the device, or still kept by the vendor).
-    ctx.state.onStationProgress = (done, total) => {
-      if (my === run) out.innerHTML = `<p class="msg">${esc(`Reading your station… ${done} of ${total}`)}</p>`;
-    };
-    const stn = s.station ? await ctx.getStation({ start, end }, today) : { days: null, note: null };
-    ctx.state.onStationProgress = null;
+    const stn = s.station
+      ? await ctx.getStation({ start, end }, today, (done, total) => {
+        if (my === run) out.innerHTML = `<p class="msg">${esc(`Reading your station… ${done} of ${total}`)}</p>`;
+      })
+      : { days: null, note: null };
     if (my !== run) return;
     const station = usableStation(stn.days);
     const good = goodDayCount(stn.days);

@@ -583,16 +583,37 @@ def main():
         check("14b no console errors beyond the failed request", not [e for e in errs if "500" not in e], errs)
         ctx.close()
 
-        # 14c: leaving Chill while its station read is under way; Today still loads and nothing errors
-        ctx = new_ctx(browser)
-        page = seeded(ctx, with_station(), MID_WINTER)
-        errs = watch(page)
-        page.goto(base + "#chill")
-        page.wait_for_selector("#chProgress")
-        page.evaluate("location.hash = 'today'")
-        page.wait_for_function("document.querySelector('#v-today.on') && document.querySelector('#todayStatus').innerText.trim() !== ''")
-        check("14c leaving Chill mid-load: Today loads, no errors", not errs and "Chill portions" not in page.inner_text("#v-today"), errs)
-        ctx.close()
+        # 14c: leaving Chill while its station read is still going (April clock, station set): Today and the Day card
+        # must never pick up the other view's "Reading your station" progress once their own content has rendered
+        def leave_mid_read(tool, progress_id, seed, dest, box):
+            """Hold the tool's first station request, leave for `dest`, let that page finish, then release the
+            held request so the tool's read goes on in the background. Returns the text of `box` afterwards."""
+            held = []
+
+            def hold_first(route):
+                if not held and "/devices/" in route.request.url:
+                    held.append(route)
+                else:
+                    ambient_stub(route)
+            ctx = new_ctx(browser, ambient=hold_first)
+            page = seeded(ctx, seed)
+            errs = watch(page)
+            page.goto(base + "#" + tool)
+            page.wait_for_function("/Reading your station/.test(document.querySelector('#%s')?.innerText || '')" % progress_id)
+            while not held:
+                page.wait_for_timeout(100)
+            page.evaluate(f"location.hash = '{dest}'")
+            ready = "#todayCard" if dest == "today" else "#dayCard"
+            page.wait_for_function("document.querySelector('%s').innerText.trim() !== '' && !/Reading your station|Getting the weather/.test(document.querySelector('%s').innerText)" % (ready, ready))
+            ambient_stub(held[0])
+            page.wait_for_timeout(5000)
+            txt = page.inner_text(box)
+            ctx.close()
+            return not errs and "Reading your station" not in txt, errs, txt
+
+        for dest, box in (("today", "#todayStatus"), (f"day/{WET_DAY}", "#dayCard")):
+            ok, errs, txt = leave_mid_read("chill", "chProgress", with_station(), dest, box)
+            check(f"14c leaving Chill mid-read for {dest.split('/')[0]}: {box} never shows its progress, no errors", ok, [errs, txt])
 
         # 15: the Codling moth view, from a first biofix three days before the frozen "today"; rough days from last year
         def moth_seed(station=None, biofix=("2027-04-03", None, None)):
@@ -680,15 +701,9 @@ def main():
         check("15b no console or page errors (moth past year)", not errs, errs)
         ctx.close()
 
-        ctx = new_ctx(browser)
-        page = seeded(ctx, moth_seed(STATION))
-        errs = watch(page)
-        page.goto(base + "#moth")
-        page.wait_for_selector("#mtProgress")
-        page.evaluate("location.hash = 'today'")
-        page.wait_for_function("document.querySelector('#v-today.on') && document.querySelector('#todayStatus').innerText.trim() !== ''")
-        check("15c leaving Codling moth mid-load: Today loads, no errors", not errs and "degree-days" not in page.inner_text("#v-today"), errs)
-        ctx.close()
+        for dest, box in (("today", "#todayStatus"), (f"day/{WET_DAY}", "#dayCard")):
+            ok, errs, txt = leave_mid_read("moth", "mtProgress", moth_seed(STATION), dest, box)
+            check(f"15c leaving Codling moth mid-read for {dest.split('/')[0]}: {box} never shows its progress, no errors", ok, [errs, txt])
         browser.close()
 
     srv.shutdown()

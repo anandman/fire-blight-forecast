@@ -25,7 +25,6 @@ const state = {
   settings: loadSettings(),
   memo: new Map(), // weather URL -> { at, promise }
   stationMemo: new Map(), // station + range -> { at, ttl, promise }
-  onStationProgress: null, // the current render's "Reading your station… N of M"
 };
 
 // Reading sessionStorage itself can throw (storage blocked), so resolve it here and hand fetchWeather null instead.
@@ -105,18 +104,21 @@ async function probeWeather() {
 
 // The station's days for a range, read once per half hour (finished days are also cached on the device).
 // Resolves to { days: Map|null, note: null | {kind:'setup'} | {kind:'error', message} }; never rejects.
-async function getStation(range, today) {
+// onProgress(done, total), if given, hears only about this read, and only until it finishes: a read that goes on
+// after its caller has left reports to nobody else.
+async function getStation(range, today, onProgress) {
   const st = state.settings.station;
   if (!st) return { days: null, note: null };
   if (!st.device) return { days: null, note: { kind: 'setup' } };
   const key = `${st.source}|${st.device.id}|${range.start}|${range.end}|${today}`;
   const hit = state.stationMemo.get(key);
-  if (hit && Date.now() - hit.at < hit.ttl) return hit.promise;
+  if (hit && Date.now() - hit.at < hit.ttl) return listen(hit, onProgress);
+  const listeners = new Set();
   const promise = loadStationDays({ station: st, ...range, today, timeZone: zone() }, {
     // A vendor that never answers must not hold the page: each request gives up after 20 s.
     fetchFn: withTimeout((...a) => fetch(...a), FETCH_TIMEOUT_MS),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-    onProgress: (done, total) => state.onStationProgress?.(done, total),
+    onProgress: (done, total) => listeners.forEach((f) => f(done, total)),
     // Netatmo hands back a new refresh token on every refresh: keep it, or the next visit fails.
     // Setup may have replaced the settings object meanwhile: keep the token if it is still the same station.
     saveCreds: (creds) => {
@@ -127,12 +129,20 @@ async function getStation(range, today) {
     },
   }).catch(() => ({ days: new Map(), error: "Couldn't reach the station service" }))
     .then(({ days, error }) => ({ days, note: error ? { kind: 'error', message: error } : null }));
-  const entry = { at: Date.now(), ttl: MEMO_MS, promise };
+  const entry = { at: Date.now(), ttl: MEMO_MS, promise, listeners };
   state.stationMemo.set(key, entry);
   // A failure is kept only briefly, so a vendor that hangs doesn't cost 20 s on every page; keys fixed in Setup
   // clear the memo (a successful Test connection) and take effect at once.
   promise.then((r) => { if (r.note) { entry.at = Date.now(); entry.ttl = STATION_FAIL_MS; } });
-  return promise;
+  return listen(entry, onProgress);
+}
+
+function listen(entry, onProgress) {
+  if (!onProgress) return entry.promise;
+  entry.listeners.add(onProgress);
+  const off = () => entry.listeners.delete(onProgress);
+  entry.promise.then(off, off);
+  return entry.promise;
 }
 
 // Everything Today and Day need: status, or the built season. onStatus(text) shows loading progress.
@@ -155,8 +165,8 @@ async function loadSeason(onStatus) {
       if (st2 !== 'ok') return { kind: st2, g };
       w = await getWeather(params());
     }
-    state.onStationProgress = onStatus ? (done, total) => onStatus(`Reading your station… ${done} of ${total}`) : null;
-    const stn = await getStation(weatherRange(g, today), today);
+    const stn = await getStation(weatherRange(g, today), today,
+      onStatus && ((done, total) => onStatus(`Reading your station… ${done} of ${total}`)));
     let station = usableStation(stn.days);
     let note = stn.note;
     const build = () => buildSeason({ weather: w.days, group: g, overrides: state.settings.overrides, today, station });

@@ -239,13 +239,7 @@ export async function showChill(ctx) {
     const el = $('chProgress');
     if (my === run && el) el.textContent = `Reading your station… ${done} of ${total}`;
   };
-  ctx.state.onStationProgress = cb;
-  let stn;
-  try {
-    stn = await ctx.getStation({ start: season.start, end: season.end }, today);
-  } finally {
-    if (ctx.state.onStationProgress === cb) ctx.state.onStationProgress = null; // never clear another view's callback
-  }
+  const stn = await ctx.getStation({ start: season.start, end: season.end }, today, cb);
   if (my !== run) return;
   let result = fromService;
   try {
