@@ -581,6 +581,12 @@ def main():
               re.search(r"Last winter by this date: \d+\.\d\. Last winter's total: \d+\.\d\.", body) and "weather service only" in body, body)
         check("14b Chill: dashed last winter line present", page.locator("#chOut path.prev").count() == 1 and page.locator("#chOut path.std").count() == 1)
         check("14b no console or page errors (chill in progress)", not errs, errs)
+        # coming back to a tab left open on Chill (or Codling moth) draws it again, so the numbers are not yesterday's
+        VISIBLE = "Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange'));"
+        page.evaluate("document.querySelector('#chOut .big').textContent = 'STALE'")
+        page.evaluate(VISIBLE)
+        page.wait_for_function("!document.querySelector('#chOut').innerText.includes('STALE')")
+        check("14b returning to the Chill tab redraws it", "Chill portions since Nov 1" in page.inner_text("#chOut .big"))
         ctx.close()
 
         def no_last_winter(route):
@@ -649,6 +655,10 @@ def main():
         check("15 Codling moth: Eggs begin to hatch with a date", re.search(r"[A-Z][a-z]{2} \d{1,2}: Eggs begin to hatch \(160 degree-days\)\.", body), body)
         check("15 Codling moth: first biofix and degree-days so far", "First biofix: Apr 3" in body and re.search(r"\d+ degree-days so far", body), body)
         check("15 Codling moth: rough dates carry the last-year suffix", "(rough estimate from last year's weather)" in body, body)
+        page.evaluate("document.querySelector('#mtOut .big').textContent = 'STALE'")
+        page.evaluate(VISIBLE)
+        page.wait_for_function("!document.querySelector('#mtOut').innerText.includes('STALE')")
+        check("15 returning to the Codling moth tab redraws it", "degree-days" in page.inner_text("#mtOut .big"))
         check("15 Codling moth: UC footer and link", "This is not spray advice: follow UC IPM and the product label." in body
               and page.locator("#mtOut a[href='https://ipm.ucanr.edu/agriculture/apple/codling-moth/']").count() == 1)
         check("15 Codling moth is current on #moth only", page.get_attribute("nav.tools a[href='#moth']", "aria-current") == "page"

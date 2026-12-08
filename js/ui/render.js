@@ -207,7 +207,7 @@ export function symptomsHtml(symptoms, { today, replay = false } = {}) {
     lines.push('Shoot blight: not counting yet. It starts after the first blossom or canker blight symptoms, once the insects that spread it are out.');
   }
   if (station && (station.cankerDate !== canker.date || station.shootDate !== shoot.date)) {
-    const d = (x) => (x ? D(x) : 'not yet');
+    const d = (x) => (x ? dated(x) : 'not yet');
     lines.push(`From your station's readings: canker blight ${d(station.cankerDate)}, shoot blight ${d(station.shootDate)}.`);
   }
   return head + lines.map((t) => `<p>${esc(t)}</p>`).join('')

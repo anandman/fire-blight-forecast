@@ -94,6 +94,7 @@ export function toDays(readings, timeZone) {
     const a = get(keys[i]);
     a.n += 1;
     const temp = usableTemp(r);
+    // Clock-change days: the repeated hour is averaged into one slot, and the skipped hour stays null for the weather service.
     if (temp != null) a.hourly[localParts(r.t, timeZone).hour].push(temp);
     if (Number.isFinite(r.rainIn)) { a.rain += r.rainIn; a.hasRain = true; }
     const hi = num(r.tempHiF) ?? num(r.tempF);

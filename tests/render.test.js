@@ -352,3 +352,11 @@ test('symptomsHtml: shoot blight starting after today is not counting yet', () =
   t = text(symptomsHtml(sym({ shoot: { fromDate: '2027-04-13', date: null, pct: 0 } }), { today: '2027-04-13' }));
   assert.ok(t.includes('Shoot blight: 0% of the way to the first symptoms (counting since Apr 13).'));
 });
+
+test('symptomsHtml: a station date after today carries the forecast caveat like the standard dates', () => {
+  const base = { canker: { marginDate: '2027-03-20', date: '2027-04-05', pct: null }, shoot: { fromDate: '2027-04-05', date: '2027-04-10', pct: null } };
+  const t = text(symptomsHtml(sym({ ...base, station: { cankerDate: '2027-04-03', shootDate: '2027-04-20' } }), { today: '2027-04-13' }));
+  assert.ok(t.includes("From your station's readings: canker blight Apr 3, shoot blight Apr 20 (if the forecast holds)."), t);
+  const past = text(symptomsHtml(sym({ ...base, station: { cankerDate: '2027-04-03', shootDate: '2027-04-20' } }), { today: '2027-04-13', replay: true }));
+  assert.ok(past.includes('shoot blight Apr 20.'), past);
+});

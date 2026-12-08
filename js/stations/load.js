@@ -31,6 +31,23 @@ function readCache(station, storage) {
   }
 }
 
+// Writes this load's changed days into what is stored right now, not over it: another load (Today beside Chill or
+// Codling moth) may have stored days since this one began. The rule "never replace a good day with a worse one"
+// is applied against the stored day.
+function mergeCache(station, storage, cache, dirty) {
+  const stored = readCache(station, storage);
+  for (const date of dirty) {
+    const mine = cache[date];
+    const prev = stored[date];
+    if (prev && mine) {
+      if (mine.coverage < prev.coverage - COVERAGE_SLACK || (prev.coverage >= GOOD_COVERAGE && mine.coverage < GOOD_COVERAGE)) continue;
+      if (mine.hours === null && Array.isArray(prev.hours)) continue; // never trade real hours for the "asked, none" mark
+    }
+    stored[date] = mine;
+  }
+  writeCache(station, storage, stored);
+}
+
 function writeCache(station, storage, cache) {
   try {
     (storage ?? globalThis.localStorage).setItem(cacheKey(station), JSON.stringify(cache));
@@ -70,6 +87,7 @@ export async function loadStationDays({ station, start, end, today, timeZone }, 
 
   const now = deps.now ?? Date.now();
   const fresh = new Map();
+  const dirty = new Set(); // dates this load changed in the cache
   let error = null;
   let callsBefore = 0; // calls finished in earlier chunks, so progress counts on across chunks
   try {
@@ -96,13 +114,13 @@ export async function loadStationDays({ station, start, end, today, timeZone }, 
         // (A little slack: a day read alone lacks the last interval up to the next midnight, a fraction of a percent.)
         if (prev && (day.coverage < prev.coverage - COVERAGE_SLACK || (prev.coverage >= GOOD_COVERAGE && day.coverage < GOOD_COVERAGE))) continue;
         fresh.set(date, day);
-        if (date < today && day.coverage >= GOOD_COVERAGE) { cache[date] = day; changed = true; }
+        if (date < today && day.coverage >= GOOD_COVERAGE) { cache[date] = day; dirty.add(date); changed = true; }
       }
       // A good cached day still without hours after its one re-read: mark it so it is not asked for again.
       for (let d = from; d <= to; d = addDays(d, 1)) {
-        if (d < today && cache[d] && cache[d].coverage >= GOOD_COVERAGE && cache[d].hours === undefined) { cache[d].hours = null; changed = true; }
+        if (d < today && cache[d] && cache[d].coverage >= GOOD_COVERAGE && cache[d].hours === undefined) { cache[d].hours = null; dirty.add(d); changed = true; }
       }
-      if (changed) writeCache(station, deps.storage, cache);
+      if (changed) mergeCache(station, deps.storage, cache, dirty);
     }
   } catch (e) {
     // A source that refreshed its token before failing (Netatmo) hands the new one back on the error.

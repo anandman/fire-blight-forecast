@@ -489,7 +489,7 @@ function init() {
   $('sprayRemove').addEventListener('click', onSprayRemove);
   window.addEventListener('hashchange', render);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && route().view === 'today') render();
+    if (document.visibilityState === 'visible' && ['today', 'chill', 'moth'].includes(route().view)) render();
   });
   // First visit: nothing set yet, so start on Setup.
   if (!state.settings.location && (location.hash === '' || location.hash === '#')) {

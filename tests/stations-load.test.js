@@ -339,3 +339,38 @@ test('a good cached day (0.81) is never replaced by a re-read that is not good (
     assert.equal(calls, 1);
   } finally { restore(); }
 });
+
+test('two loads running at once for different ranges both end up in the stored cache', async () => {
+  const r = rig();
+  try {
+    const [a, b] = await Promise.all([
+      loadStationDays(...r.args({ start: '2026-06-01', end: '2026-06-03' })),
+      loadStationDays(...r.args({ start: '2026-06-04', end: '2026-06-06' })),
+    ]);
+    assert.equal(a.error, null);
+    assert.equal(b.error, null);
+    const cached = JSON.parse(r.storage.getItem('fbf.station.ambient.AA:BB'));
+    assert.deepEqual(Object.keys(cached).sort(),
+      ['2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04', '2026-06-05', '2026-06-06']);
+  } finally { r.restore(); }
+});
+
+test('a load never replaces a better day another load stored meanwhile', async () => {
+  const r = rig();
+  try {
+    const thin = { date: '2026-06-02', max: 60, min: 60, rain: 0, dew: false, coverage: 0.3, heat: { dd40: 0, dd65: 0, dd55: 0 }, n: 5, hours: Array(24).fill(60) };
+    // the other load stores a good 2026-06-02 while this one is mid-read; this one's reading of that day is thin
+    const key = 'fbf.station.ambient.AA:BB';
+    const source = SOURCES.find((s) => s.id === 'ambient');
+    const original = source.fetchReadings;
+    source.fetchReadings = async (c, d, startMs, endMs) => {
+      const good = { ...thin, coverage: 1, n: 288 };
+      r.storage.setItem(key, JSON.stringify({ '2026-06-02': good }));
+      return { readings: readingsFor('2026-06-02', '2026-06-02').filter((x, i) => i % 40 === 0) };
+    };
+    try {
+      await loadStationDays(...r.args({ start: '2026-06-02', end: '2026-06-02' }));
+    } finally { source.fetchReadings = original; }
+    assert.equal(JSON.parse(r.storage.getItem(key))['2026-06-02'].coverage, 1);
+  } finally { r.restore(); }
+});

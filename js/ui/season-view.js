@@ -1,6 +1,6 @@
 // Past years: replay a season with the chosen bloom dates. Nothing here is saved to settings.
 import { addDays, daysBetween, formatShort, todayIn } from '../dates.js';
-import { buildSeason, usableGreenTip } from '../season.js';
+import { buildSeason, usableGreenTip, GREEN_TIP_MAX_DAYS } from '../season.js';
 import { esc, row, legend, stationNote, symptomsHtml } from './render.js';
 import { eipChart } from './chart.js';
 import { goodDayCount, usableStation } from '../stations/days.js';
@@ -72,7 +72,7 @@ function fillDates(ctx) {
   $('rpFirst').value = first;
   $('rpPetal').value = inp.petalFall ?? addDays(first, 21);
   const gt = inYear(g.greenTip, year);
-  $('rpGreen').value = gt && gt <= first && daysBetween(gt, first) <= 120 ? gt : '';
+  $('rpGreen').value = gt && gt <= first && daysBetween(gt, first) <= GREEN_TIP_MAX_DAYS ? gt : '';
 }
 
 function fillPickers(ctx) {
@@ -105,7 +105,7 @@ async function go(ctx) {
   if (petal < first) { out.innerHTML = '<p class="msg">Petal fall is before first bloom.</p>'; return; }
   const green = $('rpGreen').value || null;
   if (green && green > first) { out.innerHTML = '<p class="msg">Green tip is after first bloom.</p>'; return; }
-  if (green && daysBetween(green, first) > 120) { out.innerHTML = '<p class="msg">Green tip is more than 120 days before first bloom.</p>'; return; }
+  if (green && daysBetween(green, first) > GREEN_TIP_MAX_DAYS) { out.innerHTML = `<p class="msg">Green tip is more than ${GREEN_TIP_MAX_DAYS} days before first bloom.</p>`; return; }
   const today = todayIn(ctx.zone());
   const { start, end } = replayRange(first, petal, today, green);
   if (start > end) { out.innerHTML = "<p class=\"msg\">That bloom hasn't happened yet.</p>"; return; }
