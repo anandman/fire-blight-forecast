@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ucDegreeHours, ucLine } from '../js/engine/uc-rule.js';
-import { buildSeason, weatherRange, seasonState, earlierDays } from '../js/season.js';
+import { buildSeason, weatherRange, seasonState, earlierDays, usableGreenTip } from '../js/season.js';
+import { addDays } from '../js/dates.js';
 import { predict } from '../js/engine/model.js';
 import { T1 } from './fixtures/turechek-biggs-2015.js';
 
@@ -381,4 +382,76 @@ test('a station day without rain uses the service rain', () => {
   assert.equal(s.days[1].checks[2], true);
   assert.deepEqual([s.days[2].weather.max, s.days[2].weather.rain], [78, 0.2]);
   assert.equal(s.days[2].source, 'station');
+});
+
+test('usableGreenTip', () => {
+  const g = (greenTip, firstBloom = '2027-04-01') => ({ greenTip, firstBloom });
+  assert.equal(usableGreenTip(g('2027-03-10')), '2027-03-10');
+  assert.equal(usableGreenTip(g('2027-04-01')), '2027-04-01');
+  assert.equal(usableGreenTip(g('2027-04-02')), null);
+  assert.equal(usableGreenTip(g('2027-12-02', '2028-03-31')), '2027-12-02'); // 120 days
+  assert.equal(usableGreenTip(g('2027-12-01', '2028-03-31')), null); // 121 days
+  assert.equal(usableGreenTip(g('2026-03-10')), null);
+  assert.equal(usableGreenTip(g('2027-03-10', null)), null);
+  assert.equal(usableGreenTip(g(null)), null);
+  assert.equal(usableGreenTip({ firstBloom: '2027-04-01' }), null);
+});
+
+test('weatherRange starts at a usable green tip, else the day before first bloom', () => {
+  assert.deepEqual(weatherRange(group({ greenTip: '2027-03-10' }), '2027-04-13'), { start: '2027-03-10', end: '2027-04-19' });
+  assert.deepEqual(weatherRange(group({ greenTip: '2027-04-01' }), '2027-04-13'), { start: '2027-03-31', end: '2027-04-19' });
+  assert.deepEqual(weatherRange(group({ greenTip: '2027-04-05' }), '2027-04-13'), { start: '2027-03-31', end: '2027-04-19' });
+  assert.deepEqual(weatherRange(group({ greenTip: null }), '2027-04-13'), { start: '2027-03-31', end: '2027-04-19' });
+});
+
+// n days of 75/55 weather from 2027-03-01 (day 0); first bloom on day 10.
+const symptomSeason = (n, extra = {}) => {
+  const weather = Array.from({ length: n }, (_, i) => wx(addDays('2027-03-01', i), 75, 55));
+  const g = group({ firstBloom: addDays('2027-03-01', 10), ...extra });
+  return { weather, group: g, d: (i) => addDays('2027-03-01', i), run: (o = {}) => buildSeason({ weather, group: g, overrides: {}, today: addDays('2027-03-01', n - 1), ...o }) };
+};
+
+test('buildSeason symptoms: canker and shoot blight dates from the green tip', () => {
+  const t = symptomSeason(45, { greenTip: '2027-03-01' });
+  const s = t.run().symptoms;
+  assert.deepEqual(s.canker, { marginDate: t.d(19), date: t.d(30), pct: null });
+  assert.deepEqual(s.shoot, { fromDate: t.d(30), date: t.d(41), pct: null });
+  assert.equal(s.greenTip, '2027-03-01');
+  assert.equal(s.through, t.d(44));
+  assert.equal(s.station, null);
+});
+
+test('buildSeason symptoms: partway through the canker clock', () => {
+  const t = symptomSeason(25, { greenTip: '2027-03-01' });
+  const s = t.run().symptoms;
+  assert.deepEqual(s.canker, { marginDate: t.d(19), date: null, pct: 49 });
+  assert.deepEqual(s.shoot, { fromDate: null, date: null, pct: null });
+});
+
+test('buildSeason symptoms: shoot pct is 0 on its start day and the day number after', () => {
+  const t = symptomSeason(31, { greenTip: '2027-03-01' });
+  assert.equal(t.run().symptoms.shoot.pct, 0);
+  assert.equal(symptomSeason(32, { greenTip: '2027-03-01' }).run().symptoms.shoot.pct, 10);
+});
+
+test('buildSeason symptoms: station run gives the measured dates', () => {
+  const t = symptomSeason(45, { greenTip: '2027-03-01' });
+  const station = new Map(); // no good station days: measured run equals the standard one
+  assert.deepEqual(t.run({ station }).symptoms.station, { cankerDate: t.d(30), shootDate: t.d(41) });
+});
+
+test('buildSeason symptoms: null without a usable green tip or a weather day for it', () => {
+  assert.equal(symptomSeason(45).run().symptoms, null);
+  assert.equal(symptomSeason(45, { greenTip: '2027-04-01' }).run().symptoms, null); // after first bloom
+  assert.equal(symptomSeason(45, { greenTip: '2027-02-20' }).run().symptoms, null); // not among the weather days
+  assert.equal(buildSeason({ weather: warm4(), group: group({ firstBloom: null, greenTip: '2027-03-01' }), overrides: {}, today: '2027-04-10' }).symptoms, null);
+});
+
+test('buildSeason without a green tip is the same as before, apart from symptoms: null', () => {
+  const t = symptomSeason(45);
+  const { symptoms, ...rest } = t.run();
+  assert.equal(symptoms, null);
+  const { symptoms: s2, ...withTip } = t.run({ group: { ...t.group, greenTip: null } });
+  assert.deepEqual(withTip, rest);
+  assert.ok(rest.days.length === 45 && rest.days[0].stage === 'before');
 });

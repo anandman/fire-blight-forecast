@@ -3,8 +3,8 @@ import { validTimeZone } from './dates.js';
 const KEY = 'fbf.settings';
 
 const defaultGroups = () => [
-  { id: 'apples', name: 'Apples', crop: 'apple', firstBloom: null, petalFall: null, sprays: [] },
-  { id: 'pears', name: 'Pears', crop: 'pear', firstBloom: null, petalFall: null, sprays: [] },
+  { id: 'apples', name: 'Apples', crop: 'apple', greenTip: null, firstBloom: null, petalFall: null, sprays: [] },
+  { id: 'pears', name: 'Pears', crop: 'pear', greenTip: null, firstBloom: null, petalFall: null, sprays: [] },
 ];
 
 const defaults = () => ({
@@ -82,7 +82,7 @@ function sanitizeStation(st) {
 
 function sanitize(parsed) {
   const groups = Array.isArray(parsed.groups)
-    ? parsed.groups.filter(isObject).map((g) => ({ ...g, sprays: sanitizeSprays(g.sprays) }))
+    ? parsed.groups.filter(isObject).map((g) => ({ ...g, greenTip: isIsoDate(g.greenTip) ? g.greenTip : null, sprays: sanitizeSprays(g.sprays) }))
     : [];
   const finalGroups = groups.length > 0 ? groups : defaultGroups();
   const selected = finalGroups.some((g) => g.id === parsed.selectedGroupId)
@@ -176,6 +176,9 @@ export function validateGroup(g) {
   if (String(g.name ?? '').trim() === '') return 'Give this group a name';
   if (g.firstBloom != null && g.petalFall != null && g.petalFall < g.firstBloom) {
     return 'Petal fall is before first bloom';
+  }
+  if (g.greenTip != null && g.firstBloom != null && g.greenTip > g.firstBloom) {
+    return 'Green tip is after first bloom';
   }
   return null;
 }

@@ -15,14 +15,26 @@ const has = (v) => v !== null && v !== undefined && !Number.isNaN(v);
 const fmtF = (x) => String(roundHalfEven1(x));
 const inches = (x) => x.toFixed(2);
 
+const GREEN_TIP_MAX_DAYS = 120;
+
+// The group's green tip date when it can drive the canker and shoot blight clocks: first bloom is set, green tip is
+// not after it and at most 120 days before it (an older date is last season's). Otherwise null.
+export function usableGreenTip(group) {
+  const gt = group?.greenTip, fb = group?.firstBloom;
+  if (!gt || !fb || gt > fb || daysBetween(gt, fb) > GREEN_TIP_MAX_DAYS) return null;
+  return gt;
+}
+
 /**
- * Dates to fetch for a group: the day before first bloom through the last forecast day.
- * Returns null when the group has no first-bloom date. When first bloom is more than
+ * Dates to fetch for a group: the day before first bloom (or the green tip day, when earlier) through the last
+ * forecast day. Returns null when the group has no first-bloom date. When first bloom is more than
  * forecastDays - 1 days after today, start > end: callers treat that as "not started" and don't fetch.
  */
 export function weatherRange(group, today, forecastDays = 7) {
   if (!group.firstBloom) return null;
-  return { start: addDays(group.firstBloom, -1), end: addDays(today, forecastDays - 1) };
+  const dayBefore = addDays(group.firstBloom, -1);
+  const gt = usableGreenTip(group);
+  return { start: gt && gt < dayBefore ? gt : dayBefore, end: addDays(today, forecastDays - 1) };
 }
 
 const STALE_DAYS = 60;
@@ -125,6 +137,20 @@ function sprayLine(spray, eip) {
   return `${head}: ${change}the count starts again tomorrow`;
 }
 
+// The canker and shoot blight view: dates from the model's symptoms and the day numbers on the last day with weather.
+function symptomsView(eff, n, greenTip, model, measured) {
+  const date = (i) => (i === null ? null : eff[i].date);
+  const sy = model.symptoms, last = model.days[n - 1];
+  const shootPct = sy.sbsFrom === n - 1 ? 0 : typeof last.sbs === 'number' && sy.sbsDay !== n - 1 ? last.sbs : null;
+  return {
+    greenTip,
+    through: eff[n - 1].date,
+    canker: { marginDate: date(sy.cmsDay), date: date(sy.cbsDay), pct: typeof last.cbs === 'number' ? last.cbs : null },
+    shoot: { fromDate: date(sy.sbsFrom), date: date(sy.sbsDay), pct: shootPct },
+    station: measured ? { cankerDate: date(measured.symptoms.cbsDay), shootDate: date(measured.symptoms.sbsDay) } : null,
+  };
+}
+
 /**
  * `station` (optional): Map<date, StationDay> from js/stations/days.js. With it, the model runs a second
  * time with each good station day's measured heat (eipMeasured, riskMeasured); the standard run stays *the* rating.
@@ -137,7 +163,7 @@ export function buildSeason({ weather, group, overrides = {}, today, station }) 
   const lastDataDate = n > 0 ? eff[n - 1].date : null;
 
   if (!group.firstBloom) {
-    return { days: [], infections: [], lastDataDate, status: 'no-bloom-date', series: [] };
+    return { days: [], infections: [], lastDataDate, status: 'no-bloom-date', series: [], symptoms: null };
   }
   const status = group.firstBloom > today ? 'not-started' : 'ok';
 
@@ -149,9 +175,12 @@ export function buildSeason({ weather, group, overrides = {}, today, station }) 
     stage: stages[i] === 'bloom' ? 'bloom' : stages[i] === 'after' ? 'petal-fall' : 'none',
     ...(sprays.has(w.date) ? { spray: sprays.get(w.date) } : {}),
   }));
-  const model = predict(input, group.crop);
+  const gtDate = usableGreenTip(group);
+  const gtIndex = gtDate ? eff.findIndex((w, i) => i < n && w.date === gtDate) : -1;
+  const opts = gtIndex >= 0 ? { greenTip: gtIndex } : {};
+  const model = predict(input, group.crop, opts);
   // Measured run: station heat on good station days, the sine curve on every other day.
-  const measured = station ? predict(input.map((d, i) => (eff[i].heat ? { ...d, heat: eff[i].heat } : d)), group.crop) : null;
+  const measured = station ? predict(input.map((d, i) => (eff[i].heat ? { ...d, heat: eff[i].heat } : d)), group.crop, opts) : null;
   let start = eff.findIndex((w) => w.date >= group.firstBloom);
   if (start < 0 || start > n) start = n;
   const dh = ucDegreeHours(input, start);
@@ -206,5 +235,6 @@ export function buildSeason({ weather, group, overrides = {}, today, station }) 
     date: d.date, eip: d.eip, eipMeasured: d.eipMeasured,
     spray: d.spray !== null, infection: d.risk === 'inf', forecast: d.isForecast,
   }));
-  return { days, infections, lastDataDate, status, series };
+  const symptoms = gtIndex < 0 ? null : symptomsView(eff, n, gtDate, model, measured);
+  return { days, infections, lastDataDate, status, series, symptoms };
 }

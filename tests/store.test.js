@@ -22,8 +22,8 @@ const DEFAULTS = {
   version: 1,
   location: null,
   groups: [
-    { id: 'apples', name: 'Apples', crop: 'apple', firstBloom: null, petalFall: null, sprays: [] },
-    { id: 'pears', name: 'Pears', crop: 'pear', firstBloom: null, petalFall: null, sprays: [] },
+    { id: 'apples', name: 'Apples', crop: 'apple', greenTip: null, firstBloom: null, petalFall: null, sprays: [] },
+    { id: 'pears', name: 'Pears', crop: 'pear', greenTip: null, firstBloom: null, petalFall: null, sprays: [] },
   ],
   selectedGroupId: 'apples',
   overrides: {},
@@ -115,7 +115,7 @@ test('saveSettings then loadSettings round-trips under fbf.settings', () => {
   const s = {
     ...DEFAULTS,
     location: { lat: 38.4, lon: -122.8, label: 'Sebastopol' },
-    groups: [{ id: 'apples', name: 'Apples', crop: 'apple', firstBloom: '2027-04-01', petalFall: '2027-04-20', sprays: [] }],
+    groups: [{ id: 'apples', name: 'Apples', crop: 'apple', greenTip: null, firstBloom: '2027-04-01', petalFall: '2027-04-20', sprays: [] }],
     overrides: { '2027-04-02': { max: 70, dew: true } },
   };
   assert.equal(saveSettings(s, storage), true);
@@ -314,7 +314,7 @@ test('loadSettings loads v1-shaped settings with station null and sprays []', ()
   const s = loadSettings(stored(v1()));
   assert.equal(s.version, 1);
   assert.equal(s.station, null);
-  assert.deepEqual(s.groups, [{ ...v1().groups[0], sprays: [] }]);
+  assert.deepEqual(s.groups, [{ ...v1().groups[0], greenTip: null, sprays: [] }]);
 });
 
 const station = { source: 'ambient', creds: { apiKey: 'a', appKey: 'b' }, device: { id: 'AA:BB', label: 'Yard', lat: 38.509, lon: -122.813 } };
@@ -396,4 +396,20 @@ test('parseSpray accepts decimals in (0, 100] and rejects the rest', () => {
 test('parseSpray reports date and efficacy errors together', () => {
   const r = parseSpray({ date: '', efficacy: 'x' });
   assert.deepEqual(Object.keys(r.errors).sort(), ['date', 'efficacy']);
+});
+
+test('green tip: saved date round-trips; a bad or missing value loads as null', () => {
+  const g = (extra) => ({ ...v1(), groups: [{ ...v1().groups[0], ...extra }] });
+  assert.equal(loadSettings(stored(g({ greenTip: '2027-03-01' }))).groups[0].greenTip, '2027-03-01');
+  assert.equal(loadSettings(stored(g({ greenTip: 'x' }))).groups[0].greenTip, null);
+  assert.equal(loadSettings(stored(g({ greenTip: '2027-02-30' }))).groups[0].greenTip, null);
+  assert.equal(loadSettings(stored(g({}))).groups[0].greenTip, null);
+});
+
+test('validateGroup reports a green tip after first bloom', () => {
+  const g = { id: 'g', name: 'Apples', crop: 'apple', firstBloom: '2027-04-01', petalFall: null };
+  assert.equal(validateGroup({ ...g, greenTip: '2027-04-02' }), 'Green tip is after first bloom');
+  assert.equal(validateGroup({ ...g, greenTip: '2027-04-01' }), null);
+  assert.equal(validateGroup({ ...g, greenTip: '2027-04-02', firstBloom: null }), null);
+  assert.equal(validateGroup({ ...g, greenTip: null }), null);
 });

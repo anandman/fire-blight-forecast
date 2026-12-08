@@ -176,6 +176,7 @@ function groupHtml(g, i, many, today) {
   <label for="gn-${i}">Name</label><input id="gn-${i}" data-f="name" value="${esc(g.name)}" autocomplete="off" aria-describedby="ge-${i}">
   <div class="pick" role="group" aria-label="Crop" style="margin-top:14px">${crop('apple', 'Apple')}${crop('pear', 'Pear')}</div>
   <div class="fields">
+    <div><label for="gt-${i}">Green tip</label><input id="gt-${i}" type="date" data-f="greenTip" value="${esc(g.greenTip ?? '')}" aria-describedby="gth-${i} ge-${i}"><span class="src" id="gth-${i}">Optional. The day leaf buds first showed green. Used for canker and shoot blight timing.</span></div>
     <div><label for="gb-${i}">First bloom</label><input id="gb-${i}" type="date" data-f="firstBloom" value="${esc(g.firstBloom ?? '')}" aria-describedby="gbh-${i} ge-${i}"><span class="src" id="gbh-${i}">First flower open on any tree in the group</span></div>
     <div><label for="gp-${i}">Petal fall</label><input id="gp-${i}" type="date" data-f="petalFall" value="${esc(g.petalFall ?? '')}" aria-describedby="gph-${i} ge-${i}"><span class="src" id="gph-${i}">When the last tree drops its petals. Leave blank while still blooming</span></div>
   </div>
@@ -203,7 +204,7 @@ function onGroupInput(e) {
   if (!g || !e.target.dataset.f) return;
   const val = (f) => box.querySelector(`[data-f="${f}"]`).value;
   const field = e.target.dataset.f;
-  const edit = newSeasonEdit({ ...g, name: val('name').trim(), firstBloom: val('firstBloom') || null, petalFall: val('petalFall') || null }, field);
+  const edit = newSeasonEdit({ ...g, name: val('name').trim(), greenTip: val('greenTip') || null, firstBloom: val('firstBloom') || null, petalFall: val('petalFall') || null }, field);
   const cand = edit.group;
   const msg = validateGroup(cand);
   const note = box.querySelector('[data-note]');
@@ -256,7 +257,7 @@ function onGroupClick(e) {
 function addGroup() {
   const s = ctx.state.settings;
   const n = s.groups.filter((g) => g.crop === 'apple').length + 1;
-  s.groups.push({ id: `g${Date.now().toString(36)}`, name: `Apples ${n}`, crop: 'apple', firstBloom: null, petalFall: null, sprays: [] });
+  s.groups.push({ id: `g${Date.now().toString(36)}`, name: `Apples ${n}`, crop: 'apple', greenTip: null, firstBloom: null, petalFall: null, sprays: [] });
   ctx.save();
   drawGroups();
   $(`gn-${s.groups.length - 1}`).focus();
