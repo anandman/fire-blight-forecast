@@ -13,10 +13,10 @@ export const DD40 = [40, 90];
 export const DD65 = [65, 90];
 export const DD55 = [55, 90];
 
-// Baskerville-Emin single sine, horizontal upper cutoff, whole degree-days.
-export function singleSine(min, max, lo, hi) {
+// Baskerville-Emin single sine, horizontal upper cutoff, unrounded.
+export function singleSineRaw(min, max, lo, hi) {
   if (max <= lo) return 0;
-  if (min >= lo && max <= hi) return roundHalfEven((max + min) / 2 - lo);
+  if (min >= lo && max <= hi) return (max + min) / 2 - lo;
   if (min >= hi) return hi - lo;
   const a = (max - min) / 2;
   const m = (max + min) / 2;
@@ -33,7 +33,12 @@ export function singleSine(min, max, lo, hi) {
     const t2 = Math.asin((hi - m) / a);
     v = ((m - lo) * (t2 - t1) + a * (Math.cos(t1) - Math.cos(t2)) + (hi - lo) * (h - t2)) / Math.PI;
   }
-  return roundHalfEven(v);
+  return v;
+}
+
+// Same curve, whole degree-days.
+export function singleSine(min, max, lo, hi) {
+  return roundHalfEven(singleSineRaw(min, max, lo, hi));
 }
 
 export function degreeHours(dd) {

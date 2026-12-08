@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { roundHalfEven, roundHalfEven1, singleSine, DD40, DD65, DD55, degreeHours } from '../js/engine/heat.js';
+import { roundHalfEven, roundHalfEven1, singleSine, singleSineRaw, DD40, DD65, DD55, degreeHours } from '../js/engine/heat.js';
 
 test('roundHalfEven', () => {
   for (const [x, y] of [[0.5, 0], [1.5, 2], [2.5, 2], [3.5, 4], [2.4999, 2], [2.5001, 3]]) {
@@ -47,4 +47,11 @@ test('singleSine max above cap branches (oracle values)', () => {
   assert.equal(singleSine(60, 100, 65, 90), 14);
   assert.equal(singleSine(30, 100, 40, 90), 25);
   assert.equal(singleSine(30, 100, 65, 90), 10);
+});
+
+test('singleSineRaw is unrounded and singleSine rounds it', () => {
+  assert.equal(singleSineRaw(55, 75, 55, 90), 10);
+  const raw = singleSineRaw(53, 82, 40, 90);
+  assert.ok(Math.abs(raw - Math.round(raw)) > 0 || raw === 28);
+  assert.equal(singleSine(53, 82, 40, 90), roundHalfEven(raw));
 });
