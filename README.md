@@ -6,6 +6,12 @@ Live: https://fire-blight-forecast.vercel.app/
 
 It is for backyard growers, built for members of the CRFG Redwood Empire chapter. There is no build step: plain ES modules, a vendored copy of Leaflet and the Atkinson Hyperlegible font.
 
+## Also on the page
+
+- **Canker and shoot blight timing.** With a green tip date, the page says when to look for canker blight and the first shoot blight (the same published method's degree-day counts).
+- **Chill.** Chill portions (the Dynamic model), chill hours (32 to 45°F) and Utah units since a start date you choose, next to last winter, from hourly temperatures. The constants were checked against the chillR package (Luedeling). The page does not know each variety's need.
+- **Codling moth.** Degree-days from your first-flight biofix date (single sine, 50°F and 88°F thresholds, horizontal cutoff), with the egg hatch, spray and fruit-check timings from [UC IPM's codling moth guide](https://ipm.ucanr.edu/agriculture/apple/codling-moth/) for each flight. Dates that rest on the forecast, or on last year's weather, say so. It is not spray advice.
+
 ## Credit
 
 The rating follows the published blossom-blight method of Turechek and Biggs (2015):
