@@ -220,6 +220,11 @@ def main():
         check("1 Today shows a rating word", any(w in card for w in ("Low", "Moderate", "High risk", "Infection risk", "No blossoms")), card)
         check("1 Today shows four checks", page.locator("#todayCard .checks li").count() == 4)
         check("1 header names the spot and group", page.inner_text("#where") == "Near Sebastopol · your apples", page.inner_text("#where"))
+        links = page.eval_on_selector_all('link[rel="manifest"], link[rel="icon"], link[rel="apple-touch-icon"]', "els => els.map(e => e.href)")
+        icons = [base + i["src"] for i in page.request.get(base + "manifest.webmanifest").json()["icons"]]
+        served = {u: page.request.get(u).status for u in links + icons}
+        check("1 the manifest, tab icon, iPhone icon and the three home-screen icons are all served",
+              len(links) == 3 and len(icons) == 3 and all(v == 200 for v in served.values()), served)
 
         check("2 no horizontal scroll at 390", width(page) <= 390, width(page))
         small = []
