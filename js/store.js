@@ -40,10 +40,10 @@ const isIsoDate = (x) => {
 
 const DEFAULT_CHILL_START = '11-01';
 
-// 'MM-DD' naming a real day (02-29 allowed); anything else is the default.
+// 'MM-DD' naming a real day from August to December (a chill season starts in autumn); anything else is the default.
 function sanitizeChill(c) {
   const s = isObject(c) ? c.start : null;
-  const ok = typeof s === 'string' && /^\d{2}-\d{2}$/.test(s) && isIsoDate(`2024-${s}`);
+  const ok = typeof s === 'string' && /^\d{2}-\d{2}$/.test(s) && isIsoDate(`2025-${s}`) && Number(s.slice(0, 2)) >= 8;
   return { start: ok ? s : DEFAULT_CHILL_START };
 }
 

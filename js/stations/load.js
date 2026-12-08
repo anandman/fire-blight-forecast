@@ -5,6 +5,7 @@ import { toDays, GOOD_COVERAGE, localDayStart } from './days.js';
 
 const MSG_SETUP = 'Pick your station in Setup';
 const MSG_REACH = "Couldn't reach the station service";
+const COVERAGE_SLACK = 0.02;
 const CHUNK_DAYS = 7; // longest run of local days asked of a source in one call
 
 const cacheKey = (station) => `fbf.station.${station.source}.${station.device.id}`;
@@ -55,7 +56,8 @@ export async function loadStationDays({ station, start, end, today, timeZone }, 
   if (source.id === 'file') return { days: inRange(cache, dates), error: null };
 
   // Finished days with a good record are never refetched; today (still in progress) always is.
-  const missing = dates.filter((d) => d >= today || !cache[d] || cache[d].coverage < GOOD_COVERAGE || !Array.isArray(cache[d].hours));
+  const missing = dates.filter((d) => d >= today || !cache[d] || cache[d].coverage < GOOD_COVERAGE || cache[d].hours === undefined);
+  // hours === undefined: never tried. A day re-read for hours that did not improve gets hours: null and is not asked again.
   // Runs of missing days, cut into chunks of at most CHUNK_DAYS whole local days. The cache is written after each
   // chunk, so a failure late in a first-season load keeps what was already read.
   const spans = [];
@@ -88,8 +90,16 @@ export async function loadStationDays({ station, start, end, today, timeZone }, 
       let changed = false;
       for (const [date, day] of toDays(result?.readings ?? [], timeZone)) {
         if (date < from || date > to) continue;
+        const prev = date < today ? cache[date] : undefined;
+        // A re-read that came back poorer than what is already cached never replaces it.
+        // (A little slack: a day read alone lacks the last interval up to the next midnight, a fraction of a percent.)
+        if (prev && day.coverage < prev.coverage - COVERAGE_SLACK) continue;
         fresh.set(date, day);
         if (date < today && day.coverage >= GOOD_COVERAGE) { cache[date] = day; changed = true; }
+      }
+      // A good cached day still without hours after its one re-read: mark it so it is not asked for again.
+      for (let d = from; d <= to; d = addDays(d, 1)) {
+        if (d < today && cache[d] && cache[d].coverage >= GOOD_COVERAGE && cache[d].hours === undefined) { cache[d].hours = null; changed = true; }
       }
       if (changed) writeCache(station, deps.storage, cache);
     }

@@ -179,3 +179,11 @@ test('hours: daylight-saving days repeat or skip a local hour', () => {
   assert.equal(spring[2], null);
   assert.equal(spring[3], 52);
 });
+
+test('hours: a reading at local hour 0 lands in index 0', () => {
+  const LAZ = 'America/Los_Angeles';
+  const t0 = localDayStart('2026-11-10', LAZ);
+  const h = toDays([{ t: t0, tempF: 41 }, { t: t0 + 30 * 60000, tempF: 43 }], LAZ).get('2026-11-10').hours;
+  assert.equal(h[0], 42);
+  assert.equal(h[1], null);
+});

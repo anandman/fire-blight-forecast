@@ -10,8 +10,10 @@ const lastDayOfMonth = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 export function chillSeason(today, startMD = '11-01') {
   const [y, m, d] = today.split('-').map(Number);
   const [sm, sd] = startMD.split('-').map(Number);
-  const startYear = m > sm || (m === sm && d >= sd) ? y : y - 1;
-  const start = `${startYear}-${startMD}`;
+  const startYear = m > sm || (m === sm && d >= Math.min(sd, lastDayOfMonth(y, sm))) ? y : y - 1;
+  // A start day the month lacks that year (02-29 in a common year) falls on the month's last day.
+  const startDay = Math.min(sd, lastDayOfMonth(startYear, sm));
+  const start = `${startYear}-${pad(sm)}-${pad(startDay)}`;
   const febYear = sm <= 2 ? startYear : startYear + 1;
   const lastDay = `${febYear}-02-${pad(lastDayOfMonth(febYear, 2))}`;
   return { start, end: today < lastDay ? today : lastDay, lastDay, finished: today > lastDay };
@@ -29,8 +31,7 @@ export function buildChill({ hours, station, season, through }) {
   const stop = through < last ? through : last;
   const byTime = new Map(hours.map((h) => [h.t, h.temp]));
   const temps = [];
-  const dates = []; // date of each hour in the series
-  const fromStation = [];
+  const days = []; // [date, hours from the station, index of the date's last hour in the series]
   for (let date = season.start; `${date}T00:00` <= stop; date = nextDate(date)) {
     const sh = station?.get(date)?.hours;
     let count = 0;
@@ -41,16 +42,13 @@ export function buildChill({ hours, station, season, through }) {
       const v = Number.isFinite(s) ? s : byTime.get(t);
       if (Number.isFinite(s)) count += 1;
       temps.push(Number.isFinite(v) ? v : null);
-      dates.push(date);
     }
-    fromStation.push([date, count]);
+    days.push([date, count, temps.length - 1]); // the loop test guarantees hour 0, so every date has an hour
   }
   const run = chill(temps);
   const daily = [];
   let stationDays = 0;
-  for (const [date, count] of fromStation) {
-    const i = dates.lastIndexOf(date);
-    if (i < 0) continue;
+  for (const [date, count, i] of days) {
     daily.push({ date, portions: run.portions[i], hours: run.hours[i], utah: run.utah[i] });
     if (count >= STATION_HOURS_FOR_DAY) stationDays += 1;
   }

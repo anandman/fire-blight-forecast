@@ -419,8 +419,8 @@ test('chill start: default 11-01, kept when a real month-day, else default; old 
   const { chill, ...old } = DEFAULTS;
   assert.deepEqual(loadSettings(stored(old)).chill, { start: '11-01' });
   assert.deepEqual(loadSettings(stored({ ...DEFAULTS, chill: { start: '10-15' } })).chill, { start: '10-15' });
-  assert.deepEqual(loadSettings(stored({ ...DEFAULTS, chill: { start: '02-29' } })).chill, { start: '02-29' });
-  for (const bad of ['13-01', '02-30', '2026-11-01', '11-1', 5, null, undefined]) {
+  for (const ok of ['08-01', '12-31', '10-15']) assert.deepEqual(loadSettings(stored({ ...DEFAULTS, chill: { start: ok } })).chill, { start: ok });
+  for (const bad of ['02-29', '03-01', '07-31', '09-31', '13-01', '02-30', '2026-11-01', '11-1', 5, null, undefined]) {
     assert.deepEqual(loadSettings(stored({ ...DEFAULTS, chill: { start: bad } })).chill, { start: '11-01' }, String(bad));
   }
   assert.deepEqual(loadSettings(stored({ ...DEFAULTS, chill: 'x' })).chill, { start: '11-01' });

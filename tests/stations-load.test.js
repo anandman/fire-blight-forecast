@@ -274,3 +274,51 @@ test('a cached day without hours counts as missing and is read again; file sourc
   const out = await loadStationDays({ station, start: '2026-06-08', end: '2026-06-08', today: TODAY, timeZone: LA }, { storage });
   assert.equal(out.days.get('2026-06-08').hours, undefined);
 });
+
+const cachedDay = (date, extra = {}) => ({ date, max: 70, min: 50, rain: 0, dew: false, coverage: 1, heat: { dd40: 1, dd65: 0, dd55: 0 }, n: 288, ...extra });
+const KEY = 'fbf.station.ambient.AA:BB';
+function stubSource(fn) {
+  const source = SOURCES.find((x) => x.id === 'ambient');
+  const original = source.fetchReadings;
+  source.fetchReadings = fn;
+  return () => { source.fetchReadings = original; };
+}
+const ONE = { station: { source: 'ambient', creds: {}, device: DEVICE }, start: '2026-06-08', end: '2026-06-08', today: TODAY, timeZone: LA };
+const DEPS = (storage) => ({ storage, fetchFn: null, sleep: async () => {}, saveCreds: () => {}, now: NOW });
+
+test('cached good day without hours: empty re-read keeps it and is not asked again', async () => {
+  const storage = memStorage({ [KEY]: JSON.stringify({ '2026-06-08': cachedDay('2026-06-08') }) });
+  let calls = 0;
+  const restore = stubSource(async () => { calls += 1; return { readings: [] }; });
+  try {
+    const out = await loadStationDays(ONE, DEPS(storage));
+    assert.equal(calls, 1);
+    assert.equal(out.days.get('2026-06-08').coverage, 1);
+    assert.equal(out.days.get('2026-06-08').max, 70);
+    assert.equal(JSON.parse(storage.getItem(KEY))['2026-06-08'].hours, null);
+    await loadStationDays(ONE, DEPS(storage));
+    assert.equal(calls, 1);
+  } finally { restore(); }
+});
+
+test('cached good day without hours: a good re-read with hours replaces it', async () => {
+  const storage = memStorage({ [KEY]: JSON.stringify({ '2026-06-08': cachedDay('2026-06-08', { max: 1 }) }) });
+  const restore = stubSource(async () => ({ readings: readingsFor('2026-06-08', '2026-06-08') }));
+  try {
+    const out = await loadStationDays(ONE, DEPS(storage));
+    assert.equal(out.days.get('2026-06-08').hours.length, 24);
+    assert.equal(out.days.get('2026-06-08').max, 60);
+    assert.equal(JSON.parse(storage.getItem(KEY))['2026-06-08'].hours.length, 24);
+  } finally { restore(); }
+});
+
+test('a re-read with lower coverage than the cached day keeps the cached day', async () => {
+  const storage = memStorage({ [KEY]: JSON.stringify({ '2026-06-08': cachedDay('2026-06-08') }) });
+  const restore = stubSource(async () => ({ readings: readingsFor('2026-06-08', '2026-06-08', { upTo: localDayStart('2026-06-08', LA) + 20 * 3600000 }) }));
+  try {
+    const out = await loadStationDays(ONE, DEPS(storage));
+    assert.equal(out.days.get('2026-06-08').coverage, 1);
+    assert.equal(out.days.get('2026-06-08').max, 70);
+    assert.equal(JSON.parse(storage.getItem(KEY))['2026-06-08'].max, 70);
+  } finally { restore(); }
+});

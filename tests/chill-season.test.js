@@ -114,3 +114,15 @@ test('buildChill: every hour null gives zeros, never NaN', () => {
   assert.deepEqual(none.daily, []);
   assert.equal(r.daily.length, 1);
 });
+
+test('chillSeason: a start day the month lacks is clamped to real dates', () => {
+  const s = chillSeason('2027-03-05', '02-29');
+  assert.equal(s.start, '2027-02-28');
+  assert.ok(s.start <= s.end);
+  assert.equal(s.end, '2027-02-28');
+  const t = chillSeason('2027-02-28', '02-29');
+  assert.equal(t.start, '2027-02-28');
+  assert.ok(t.start <= t.end);
+  const u = chillSeason('2026-12-07', '09-31');
+  assert.equal(u.start, '2026-09-30');
+});
