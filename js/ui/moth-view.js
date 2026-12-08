@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 const FAIL = "Couldn't get the weather just now";
 const IDS = ['mtB1', 'mtB2', 'mtB3'];
 const HEADINGS = ['First flight', 'Second flight', 'Third flight'];
-const ESTIMATED = 'estimated from degree-days; enter the date your trap catches rise';
+const ESTIMATED = 'Estimated from degree-days; enter the date your trap catches rise.';
 const NONE = 'not within the weather we have';
 const FOOT = "Timing figures are UC IPM's for apples. This is not spray advice: follow UC IPM and the product label.";
 const UC_URL = 'https://ipm.ucanr.edu/agriculture/apple/codling-moth/';
@@ -61,32 +61,48 @@ function startLine(g) {
   const when = `${formatShort(g.biofix)}${SUFFIX[g.startKind] ?? ''}`;
   if (g.n === 1) return `First biofix: ${when}`;
   const name = HEADINGS[g.n - 1];
-  return g.estimated ? `${name} starts about ${when} (${ESTIMATED})` : `${name} began: ${when}`;
+  return g.estimated ? `${name} starts about ${when}. ${ESTIMATED}` : `${name} began: ${when}`;
 }
 
-/** The timeline as plain lines: [{ heading, start, dd, points: [{ key, text }] }]. */
-export function mothBlocks(result) {
+/** The timeline as plain lines: [{ heading, start, dd, points: [{ key, text }] }]. opts.past: a finished season. */
+export function mothBlocks(result, { past = false } = {}) {
   return (result?.generations ?? []).map((g) => {
-    const dd = g.ddSoFar == null ? 'Not started yet' : `${whole(g.ddSoFar)} degree-days so far`;
+    const dd = g.ddSoFar == null ? 'Not started yet' : `${whole(g.ddSoFar)} degree-days${past ? '' : ' so far'}`;
     return {
       heading: HEADINGS[g.n - 1],
       start: startLine(g),
       dd,
       points: g.points.map((p) => ({
         key: p.key,
-        text: `${p.date ? formatShort(p.date) : NONE}: ${LABELS[g.n][p.key]}${p.date ? SUFFIX[p.kind] ?? '' : ''}`,
+        text: `${p.date ? `${p.hi ? 'from ' : ''}${formatShort(p.date)}` : NONE}: ${LABELS[g.n][p.key]}${p.date ? SUFFIX[p.kind] ?? '' : ''}`,
       })),
     };
   });
 }
 
-/** The output panel. opts: { messages: [..], note: html } */
-export function mothHtml(result, { messages = [], through = result?.through, season = '', stationLine = '' } = {}) {
+/**
+ * An entered second or third date that passed the form's checks but that the engine did not use (before that flight
+ * could start, or outside the season's weather): that generation is absent or still estimated. [''|text x3].
+ */
+export function unusedDateMessages(used, result) {
+  return ['', 'second', 'third'].map((name, i) => {
+    if (i === 0 || !used?.[i]) return '';
+    const g = (result?.generations ?? []).find((x) => x.n === i + 1);
+    return !g || g.estimated
+      ? `The ${name} flight date wasn't used: it is before that flight could start or outside the season's weather.` : '';
+  });
+}
+
+export const stationLineText = (n, of) => `Your station supplied ${n} of ${of} days; the weather service supplied the rest.`;
+
+/** The output panel. opts: { messages: [..], through, today, season (a past year), stationLine } */
+export function mothHtml(result, { messages = [], through = result?.through, today = '', season = '', stationLine = '' } = {}) {
   const msgs = messages.filter(Boolean).map((m) => `<p class="msg">${esc(m)}</p>`).join('');
-  const blocks = mothBlocks(result).map((b) => `<section class="gen"><h3>${esc(b.heading)}</h3>`
+  const blocks = mothBlocks(result, { past: Boolean(season) }).map((b) => `<section class="gen"><h3>${esc(b.heading)}</h3>`
     + `<p>${esc(b.start)}</p><p class="big">${esc(b.dd)}</p>`
     + `<ul class="pts">${b.points.map((p) => `<li>${esc(p.text)}</li>`).join('')}</ul></section>`).join('');
-  const thru = through ? `<p class="note">Counted through ${esc(formatShort(through))}, the last day with measured weather.</p>` : '';
+  const thru = through
+    ? `<p class="note">Counted through ${esc(formatShort(through))}.${through === today ? " Today's high and low are still the forecast." : ''}</p>` : '';
   const head = season ? `<h3 class="season">${esc(season)} season</h3>` : '';
   const src = stationLine ? `<p class="note">${esc(stationLine)}</p>` : '';
   return `${msgs}${head}${blocks}${thru}${src}<p class="note">${esc(FOOT)} <a href="${UC_URL}">UC IPM codling moth guide</a></p>`;
@@ -178,10 +194,10 @@ export async function showMoth(ctx) {
       + `<p class="note" id="mtProgress">${esc(progress || '')}</p>`
       + (stn ? stationNote(stn.note) : '')
       + mothHtml(result, {
-        messages,
+        messages: messages.map((m, i) => m || unusedDateMessages(used, result)[i]),
+        today,
         season: used[0].slice(0, 4) === today.slice(0, 4) ? '' : used[0].slice(0, 4),
-        stationLine: stn && result.stationDays > 0
-          ? `Your station supplied ${result.stationDays} of ${result.measuredDays} measured days; the weather service the rest.` : '',
+        stationLine: stn && result.stationDays > 0 ? stationLineText(result.stationDays, result.measuredDays) : '',
       });
     if (!progress) $('mtProgress').hidden = true;
   };

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mothRange, buildMoth, fetchMothWeather } from '../js/moth.js';
-import { checkBiofix, mothBlocks, mothHtml, LABELS } from '../js/ui/moth-view.js';
+import { checkBiofix, mothBlocks, mothHtml, unusedDateMessages, stationLineText, LABELS } from '../js/ui/moth-view.js';
 import { addDays, daysBetween } from '../js/dates.js';
 import { mothDD } from '../js/engine/moth.js';
 
@@ -37,7 +37,7 @@ test('buildMoth: data days up to today, forecast after, through is the last data
   assert.equal(r.through, '2027-04-13');
   const kinds = r.generations[0].points.map((p) => p.kind).filter(Boolean);
   assert.ok(kinds.every((k) => k === 'data' || k === 'forecast'));
-  assert.ok(r.generations[0].ddSoFar > 0);
+  assert.equal(r.generations[0].ddSoFar, 11 * mothDD(48, 82));
   assert.ok(r.generations[0].dd > r.generations[0].ddSoFar); // forecast days are counted in dd, not in ddSoFar
 });
 
@@ -61,7 +61,7 @@ test('buildMoth: rough days follow the forecast and use last year by month and d
   const kinds = new Set();
   const all = r.generations.flatMap((g) => g.points).filter((p) => p.date);
   all.forEach((p) => kinds.add(p.kind));
-  assert.ok(kinds.has('rough') || r.generations[0].dd > 0);
+  assert.deepEqual([...kinds], ['rough']); // 70 degree-days from the weather days: every dated point is in last year's days
   // the series reached Oct 31: a very warm last year pushes a point into the rough days
   const hot = buildMoth({ weather, lastYear: run('2026-09-08', 54, () => [60, 88]), biofix: ['2027-09-01', null, null], today: '2027-09-01' });
   const pts = hot.generations[0].points;
@@ -133,7 +133,7 @@ test('mothBlocks: not within the weather, forecast and rough suffixes, estimated
   assert.ok(lines.every((t) => !t.includes('rough') || t.endsWith("(rough estimate from last year's weather)")));
   assert.ok(lines.some((t) => t.includes('not within the weather we have')));
   const g2 = blocks.find((b) => b.heading === 'Second flight');
-  if (g2) assert.match(g2.start, /estimated from degree-days; enter the date your trap catches rise\)$/);
+  assert.equal(g2.start, "Second flight starts about Sep 3 (rough estimate from last year's weather). Estimated from degree-days; enter the date your trap catches rise.");
 });
 
 test('mothBlocks: a given second flight date is not called estimated', () => {
@@ -166,11 +166,11 @@ test('estimated start carries the suffix of the day it falls on', () => {
   const lastYear = run('2026-07-25', 98, () => [60, 88]);
   const rough = buildMoth({ weather: run('2027-07-20', 11, () => [55, 88]), lastYear, biofix: ['2027-07-20', null, null], today: '2027-07-24' });
   assert.equal(rough.generations[1].startKind, 'rough');
-  assert.ok(gen2(rough).start.includes("(rough estimate from last year's weather) (estimated"), gen2(rough).start);
+  assert.ok(gen2(rough).start.includes("(rough estimate from last year's weather). Estimated from degree-days"), gen2(rough).start);
   // forecast: weather is hot enough that the 1060 mark falls on a forecast day
   const fc = buildMoth({ weather: run('2027-07-01', 60, () => [60, 88]), biofix: ['2027-07-01', null, null], today: '2027-07-30' });
   assert.equal(fc.generations[1].startKind, 'forecast');
-  assert.ok(gen2(fc).start.includes('(forecast) (estimated'), gen2(fc).start);
+  assert.ok(gen2(fc).start.includes('(forecast). Estimated from degree-days'), gen2(fc).start);
   const meas = buildMoth({ weather: run('2027-07-01', 60, () => [60, 88]), biofix: ['2027-07-01', null, null], today: '2027-09-01' });
   assert.equal(meas.generations[1].startKind, 'data');
   assert.ok(!gen2(meas).start.includes('(forecast)') && !gen2(meas).start.includes('rough'));
@@ -195,6 +195,10 @@ test('fetchMothWeather: one call for a near start or a finished range, two for a
   await fetchMothWeather(gw, loc, { start: addDays(today, -92), end: '2027-07-07' }, today);
   await fetchMothWeather(gw, loc, { start: '2026-04-01', end: '2026-10-31' }, today);
   assert.equal(calls.length, 3);
+  calls.length = 0;
+  await fetchMothWeather(gw, loc, { start: addDays(today, -93), end: '2027-07-07' }, today); // 93 days back: two parts
+  assert.equal(calls.length, 2);
+  assert.deepEqual([calls[0].end, calls[1].start], [addDays(today, -1), today]);
   const bad = async (p) => { if (p.start === today) throw new Error('x'); return { days: [] }; };
   await assert.rejects(fetchMothWeather(bad, loc, { start: '2027-03-01', end: '2027-07-07' }, today));
   const bad1 = async (p) => { if (p.start !== today) throw new Error('x'); return { days: [] }; };
@@ -202,15 +206,62 @@ test('fetchMothWeather: one call for a near start or a finished range, two for a
 });
 
 test('buildMoth: a February 29 with no match borrows February 28 instead of ending the rough days', () => {
-  const lastYear = run('2027-02-20', 200, () => [60, 88]).filter((d) => d.date !== '2027-02-29');
+  const lastYear = run('2027-02-20', 270, () => [60, 88]); // 2027 has no February 29
   const r = buildMoth({ weather: run('2028-02-20', 9, () => [50, 70]), lastYear, biofix: ['2028-02-20', null, null], today: '2028-02-25' });
-  assert.ok(r.generations[0].dd > 0);
-  const days = r.generations[0].points.filter((p) => p.kind === 'rough');
-  assert.ok(days.length >= 1); // the series ran through Mar 1 and beyond
-  assert.ok(days.every((p) => p.date > '2028-02-29'));
+  // nine weather days, then every day Feb 29 .. Oct 31 (Feb 29 from Feb 28) at last year's 60/88
+  const rough = daysBetween('2028-02-29', '2028-10-31') + 1;
+  assert.ok(Math.abs(r.generations[0].dd - (9 * mothDD(50, 70) + rough * mothDD(60, 88))) < 1e-6);
 });
 
 test('mothHtml: a past season says its year, this year does not', () => {
   assert.ok(mothHtml({ generations: [] }, { season: '2026' }).includes('2026 season'));
   assert.ok(!mothHtml({ generations: [] }).includes(' season'));
+});
+
+test('mothBlocks: a past season says degree-days without "so far"', () => {
+  const r = buildMoth({ weather: run('2026-04-03', 212, () => [52, 86]), biofix: ['2026-04-03', null, null], today: '2027-04-13' });
+  assert.match(mothBlocks(r, { past: true })[0].dd, /^\d+ degree-days$/);
+  assert.match(mothBlocks(r)[0].dd, /^\d+ degree-days so far$/);
+  assert.match(mothHtml(r, { season: '2026' }), /\d+ degree-days<\/p>/);
+});
+
+test('mothBlocks: range points start "from", single points do not', () => {
+  const r = buildMoth({ weather: run('2027-04-03', 130, () => [50, 88]), biofix: ['2027-04-03', null, null], today: '2027-09-01' });
+  const [g1] = mothBlocks(r);
+  const by = Object.fromEntries(g1.points.map((p) => [p.key, p.text]));
+  assert.ok(by.spray2.startsWith('from '), by.spray2);
+  assert.ok(by.fruit.startsWith('from '), by.fruit);
+  assert.ok(!by.hatch.startsWith('from ') && !by.spray.startsWith('from ') && !by.next.startsWith('from '));
+  const g2 = mothBlocks(buildMoth({ weather: run('2027-04-03', 210, () => [50, 88]), biofix: ['2027-04-03', null, null], today: '2027-11-01' }))[1];
+  assert.ok(g2.points.find((p) => p.key === 'spray').text.startsWith('from '));
+  assert.ok(g2.points.find((p) => p.key === 'next').text.startsWith('from '));
+});
+
+test('mothHtml: counted-through note, with the forecast caveat only when through is today', () => {
+  const r = { generations: [] };
+  const a = mothHtml(r, { through: '2027-04-13', today: '2027-04-13' });
+  assert.ok(a.includes("Counted through Apr 13. Today's high and low are still the forecast."));
+  const b = mothHtml(r, { through: '2026-10-31', today: '2027-04-13', season: '2026' });
+  assert.ok(b.includes('Counted through Oct 31.</p>'));
+  assert.ok(!b.includes('forecast') && !a.includes('last day with measured weather'));
+});
+
+test('unusedDateMessages: an entered date the engine did not use is explained', () => {
+  const weather = run('2027-04-03', 150, () => [52, 86]);
+  // third date before the estimated second flight, no second date given
+  const early = buildMoth({ weather, biofix: ['2027-04-03', null, '2027-05-01'], today: '2027-09-01' });
+  assert.deepEqual(unusedDateMessages(['2027-04-03', null, '2027-05-01'], early),
+    ['', '', "The third flight date wasn't used: it is before that flight could start or outside the season's weather."]);
+  // second date past the end of the weather
+  const late = buildMoth({ weather: run('2027-04-03', 60, () => [52, 86]), biofix: ['2027-04-03', '2027-10-01', null], today: '2027-09-01' });
+  assert.equal(unusedDateMessages(['2027-04-03', '2027-10-01', null], late)[1],
+    "The second flight date wasn't used: it is before that flight could start or outside the season's weather.");
+  // used dates and blank dates give no message
+  const ok = buildMoth({ weather, biofix: ['2027-04-03', '2027-06-20', '2027-08-10'], today: '2027-09-01' });
+  assert.deepEqual(unusedDateMessages(['2027-04-03', '2027-06-20', '2027-08-10'], ok), ['', '', '']);
+  assert.deepEqual(unusedDateMessages(['2027-04-03', null, null], ok), ['', '', '']);
+});
+
+test('stationLineText: the station supplied N of M days, the service the rest', () => {
+  assert.equal(stationLineText(12, 20), 'Your station supplied 12 of 20 days; the weather service supplied the rest.');
 });

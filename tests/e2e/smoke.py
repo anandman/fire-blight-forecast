@@ -700,7 +700,7 @@ def main():
         page.wait_for_function("document.querySelector('#mtOut').innerText.includes('Eggs begin to hatch') && document.querySelector('#mtProgress') && document.querySelector('#mtProgress').hidden")
         body = page.inner_text("#mtOut")
         check("15b Codling moth with a station: station days line, no error note",
-              re.search(r"Your station supplied \d+ of \d+ measured days; the weather service the rest\.", body)
+              re.search(r"Your station supplied \d+ of \d+ days; the weather service supplied the rest\.", body)
               and "Couldn't reach your station" not in body, body)
         check("15b no console or page errors (moth with station)", not errs, errs)
         ctx.close()

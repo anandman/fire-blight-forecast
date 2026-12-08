@@ -52,6 +52,6 @@ test('singleSine max above cap branches (oracle values)', () => {
 test('singleSineRaw is unrounded and singleSine rounds it', () => {
   assert.equal(singleSineRaw(55, 75, 55, 90), 10);
   const raw = singleSineRaw(53, 82, 40, 90);
-  assert.ok(Math.abs(raw - Math.round(raw)) > 0 || raw === 28);
+  assert.equal(raw, 27.5); // a half: the rounded value is the even neighbour
   assert.equal(singleSine(53, 82, 40, 90), roundHalfEven(raw));
 });
