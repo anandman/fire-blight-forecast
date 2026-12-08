@@ -7,6 +7,7 @@ import json
 import pathlib
 import re
 import sys
+import tempfile
 import threading
 from urllib.parse import parse_qs, urlparse
 
@@ -156,10 +157,10 @@ def with_station(station=STATION, sprays=None):
     return seed
 
 
-def seeded(ctx, seed=SEED):
+def seeded(ctx, seed=SEED, now=NOW):
     ctx.add_init_script(f"if (!localStorage.getItem('fbf.settings')) localStorage.setItem('fbf.settings', {json.dumps(json.dumps(seed))});")
     page = ctx.new_page()
-    page.clock.install(time=datetime.datetime.fromisoformat(NOW.replace("Z", "+00:00")))
+    page.clock.install(time=datetime.datetime.fromisoformat(now.replace("Z", "+00:00")))
     return page
 
 
@@ -491,7 +492,7 @@ def main():
         check("13 no console or page errors (station setup)", not errs, errs)
         ctx.close()
         # 14: the tool switch and the Chill view
-        CHILL = {"chill": {"start": "03-01"}}
+        MID_WINTER = "2027-01-20T20:00:00Z"  # 2027-01-20 12:00 Pacific: the Nov 1 winter is still running
         ctx = new_ctx(browser, viewport={"width": 360, "height": 780})
         page = seeded(ctx)
         errs = watch(page)
@@ -503,7 +504,7 @@ def main():
         check("14 Chill is not current on Today", page.get_attribute("nav.tools a[href='#chill']", "aria-current") is None)
         for h, name in (("#season", "Past years"), ("#setup", "Setup"), ("#about", "About")):
             page.evaluate(f"location.hash = '{h}'")
-            page.wait_for_selector(f".view.on", state="attached")
+            page.wait_for_selector(f"#v-{h[1:]}.on")
             check(f"14 Fire blight is current on {name}", page.get_attribute("nav.tools a[href='#today']", "aria-current") == "page")
         page.evaluate("location.hash = 'day/2027-04-10'")
         page.wait_for_selector("#v-day.on")
@@ -512,6 +513,10 @@ def main():
         page.wait_for_selector("#todayGrid:not([hidden])")
         page.click("nav.tools a[href='#chill']")
         page.wait_for_selector("#chOut .big")
+        check("14 start-date months are August to December, default November 1",
+              page.locator("#chMonth option").all_inner_texts() == ["August", "September", "October", "November", "December"]
+              and page.input_value("#chMonth") == "11" and page.input_value("#chDay") == "1")
+        check("14 no nested live regions in the Chill output", page.locator("#chOut [role=status], #chOut [aria-live]").count() == 0)
         head = page.inner_text("#chOut .big")
         check("14 Chill: finished winter headline with one-decimal portions",
               re.fullmatch(r"Chill portions last winter \(Nov 1 to Feb 28\): \d+\.\d", head) is not None, head)
@@ -528,43 +533,65 @@ def main():
         check("14 tool switch and start-date controls are at least 44 tall", not small, small)
         tb = page.locator(".tools a").first.bounding_box()
         check("14 tool switch stays on one row at 360", page.locator(".tools a").nth(1).bounding_box()["y"] == tb["y"])
-        page.screenshot(path=str(pathlib.Path("/tmp/claude-1000/s/964328227104/scratchpad/chill-360.png")), full_page=True)
-        page.select_option("#chDay", "30")  # Nov 30 is fine; then Feb 30 is not
+        with tempfile.TemporaryDirectory() as tmp:
+            page.screenshot(path=str(pathlib.Path(tmp) / "chill-360.png"), full_page=True)
+        page.select_option("#chDay", "30")
         page.wait_for_function("(document.querySelector('#chOut .big') || {textContent: ''}).textContent.includes('Nov 30')")
-        page.select_option("#chMonth", "2")
-        page.wait_for_function("document.querySelector('#chStartNote').textContent.length > 0")
-        check("14 an impossible start date keeps the old one with a message",
-              page.input_value("#chMonth") == "11" and page.input_value("#chDay") == "30" and "doesn't exist" in page.inner_text("#chStartNote"),
-              page.inner_text("#chStartNote"))
-        page.select_option("#chMonth", "3")
-        page.select_option("#chDay", "1")
-        page.wait_for_function("(document.querySelector('#chOut .big') || {textContent: ''}).textContent.startsWith('Chill portions since Mar 1')")
+        page.select_option("#chMonth", "12")
+        page.wait_for_function("(document.querySelector('#chOut .big') || {textContent: ''}).textContent.includes('Dec 30')")
+        page.select_option("#chDay", "31")
+        page.select_option("#chMonth", "11")  # November has 30 days: the day follows
+        page.wait_for_function("(document.querySelector('#chOut .big') || {textContent: ''}).textContent.includes('Nov 30')")
+        check("14 the day list follows the month", page.locator("#chDay option").count() == 30 and page.input_value("#chDay") == "30")
         saved = page.evaluate("JSON.parse(localStorage.getItem('fbf.settings')).chill.start")
-        check("14 changing the start date saves it and redraws", saved == "03-01", saved)
-        body = page.inner_text("#chOut")
-        check("14 Chill in progress: by-this-date and total sentences, weather service only",
-              re.search(r"Last winter by this date: \d+\.\d\. Last winter's total: \d+\.\d\.", body) and "weather service only" in body, body)
-        check("14 Chill: dashed last winter line present", page.locator("#chOut path.prev").count() == 1 and page.locator("#chOut path.std").count() == 1)
+        check("14 changing the start date saves it and redraws", saved == "11-30", saved)
+        page.click("nav.tools a[href='#today']")
+        page.wait_for_selector("#todayGrid:not([hidden])")
+        check("14 back on Today: Fire blight current, Chill not",
+              page.get_attribute("nav.tools a[href='#today']", "aria-current") == "page"
+              and page.get_attribute("nav.tools a[href='#chill']", "aria-current") is None)
         check("14 no console or page errors (chill)", not errs, errs)
         ctx.close()
 
-        # 14b: with a station, and with last winter's request failing
+        # 14b: a winter still running, with a station, and with last winter's request failing
+        ctx = new_ctx(browser)
+        page = seeded(ctx, SEED, MID_WINTER)
+        errs = watch(page)
+        page.goto(base + "#chill")
+        page.wait_for_selector("#chOut .big")
+        body = page.inner_text("#chOut")
+        check("14b Chill in progress: headline since Nov 1", "Chill portions since Nov 1:" in page.inner_text("#chOut .big"), body)
+        check("14b Chill in progress: by-this-date and total sentences, weather service only",
+              re.search(r"Last winter by this date: \d+\.\d\. Last winter's total: \d+\.\d\.", body) and "weather service only" in body, body)
+        check("14b Chill: dashed last winter line present", page.locator("#chOut path.prev").count() == 1 and page.locator("#chOut path.std").count() == 1)
+        check("14b no console or page errors (chill in progress)", not errs, errs)
+        ctx.close()
+
         def no_last_winter(route):
-            if "hourly" in route.request.url and "start_date=2026-03-01" in route.request.url:
+            if "hourly" in route.request.url and "start_date=2025-11-01" in route.request.url:
                 route.fulfill(status=500, body="no")
             else:
                 fake_weather(route)
-        seed = with_station()
-        seed.update(CHILL)
         ctx = new_ctx(browser, weather=no_last_winter)
-        page = seeded(ctx, seed)
+        page = seeded(ctx, with_station(), MID_WINTER)
         errs = watch(page)
         page.goto(base + "#chill")
         page.wait_for_function("/Your station supplied/.test(document.querySelector('#chOut').innerText)")
         body = page.inner_text("#chOut")
-        check("14b Chill with a station: station days line", re.search(r"Your station supplied \d+ of 44 days; the weather service the rest\.", body), body)
-        check("14b Chill without last winter: rest shows, no comparison", "Chill portions since Mar 1" in body and "Last winter" not in body, body)
+        check("14b Chill with a station: station days line", re.search(r"Your station supplied \d+ of 81 days; the weather service the rest\.", body), body)
+        check("14b Chill without last winter: rest shows, no comparison", "Chill portions since Nov 1" in body and "Last winter" not in body, body)
         check("14b no console errors beyond the failed request", not [e for e in errs if "500" not in e], errs)
+        ctx.close()
+
+        # 14c: leaving Chill while its station read is under way; Today still loads and nothing errors
+        ctx = new_ctx(browser)
+        page = seeded(ctx, with_station(), MID_WINTER)
+        errs = watch(page)
+        page.goto(base + "#chill")
+        page.wait_for_selector("#chProgress")
+        page.evaluate("location.hash = 'today'")
+        page.wait_for_function("document.querySelector('#v-today.on') && document.querySelector('#todayStatus').innerText.trim() !== ''")
+        check("14c leaving Chill mid-load: Today loads, no errors", not errs and "Chill portions" not in page.inner_text("#v-today"), errs)
         ctx.close()
         browser.close()
 

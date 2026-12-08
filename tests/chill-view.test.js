@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chillSummary, chillChart, parseStart, throughHour, previousSeason } from '../js/ui/chill-view.js';
+import { chillSummary, chillChart, parseStart, startDays, START_MONTHS, throughHour, previousSeason } from '../js/ui/chill-view.js';
 
 const daily = (start, n, f = (i) => i * 0.5) => Array.from({ length: n }, (_, i) => {
   const d = new Date(Date.UTC(...start.split('-').map((x, k) => (k === 1 ? Number(x) - 1 : Number(x))), 0));
@@ -68,14 +68,32 @@ test('chillChart: one day does not divide by zero', () => {
   assert.ok(!html.includes('NaN'));
 });
 
-test('parseStart: valid month and day, Feb 29 and impossible dates refused', () => {
+test('parseStart: real days from August to December only', () => {
   assert.equal(parseStart('11', '1'), '11-01');
   assert.equal(parseStart(10, 15), '10-15');
-  assert.equal(parseStart('2', '29'), null);
-  assert.equal(parseStart('2', '30'), null);
-  assert.equal(parseStart('4', '31'), null);
-  assert.equal(parseStart('13', '1'), null);
+  assert.equal(parseStart(8, 1), '08-01');
+  assert.equal(parseStart(12, 31), '12-31');
+  assert.equal(parseStart(7, 31), null);
+  assert.equal(parseStart(1, 1), null);
+  assert.equal(parseStart(2, 29), null);
+  assert.equal(parseStart(9, 31), null);
+  assert.equal(parseStart(11, 31), null);
+  assert.equal(parseStart(13, 1), null);
   assert.equal(parseStart('', ''), null);
+});
+
+test('startDays: August to December with their lengths', () => {
+  assert.deepEqual(START_MONTHS, [8, 9, 10, 11, 12]);
+  assert.deepEqual(START_MONTHS.map(startDays), [31, 30, 31, 30, 31]);
+  assert.equal(startDays(3), 0);
+});
+
+test('chillChart: a one-day series draws a visible dot', () => {
+  const one = chillChart(daily('2026-11-01', 1), null);
+  assert.equal(count(one, /<circle class="dot"/g), 1);
+  const dayOne = chillChart(daily('2026-11-01', 1), daily('2025-11-01', 120));
+  assert.equal(count(dayOne, /<circle class="dot"/g), 1);
+  assert.equal(count(chillChart(daily('2026-11-01', 5), null), /<circle/g), 0);
 });
 
 test('throughHour: local hour in the zone', () => {

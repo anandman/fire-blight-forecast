@@ -8,17 +8,21 @@ import { esc, stationNote } from './render.js';
 const $ = (id) => document.getElementById(id);
 const FAIL = "Couldn't get the weather just now";
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const DAYS_IN = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]; // February 29 is not offered as a start
+const DAYS_IN = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+export const START_MONTHS = [8, 9, 10, 11, 12]; // the store only keeps a start from August to December
 
 const p1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
 const whole = (x) => String(Math.round(x));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
-// 'MM-DD' for a month and day that exist (never Feb 29), else null.
+// Days in a start month (August to December), else 0.
+export const startDays = (month) => (START_MONTHS.includes(Number(month)) ? DAYS_IN[Number(month) - 1] : 0);
+
+// 'MM-DD' for a real day from August to December, else null.
 export function parseStart(month, day) {
   const m = Number(month);
   const d = Number(day);
-  if (!Number.isInteger(m) || !Number.isInteger(d) || m < 1 || m > 12 || d < 1 || d > DAYS_IN[m - 1]) return null;
+  if (!Number.isInteger(m) || !Number.isInteger(d) || d < 1 || d > startDays(m)) return null;
   return `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
@@ -104,6 +108,10 @@ export function chillChart(thisWinter, lastWinter, { labels = ['This winter', 'L
   const xp = (i) => (n > 1 ? LEFT + (SPAN * i) / (n - 1) : 50);
   const lines = `<svg x="0" y="0" width="100%" height="${H}" viewBox="0 0 1000 ${H}" preserveAspectRatio="none" overflow="visible">`
     + path(prev, xp, y, 'prev', '7 5') + path(mine, xp, y, 'std') + '</svg>';
+  // A one-day series has no line to see: mark the point.
+  const dot = (list, cls) => (list.length === 1 && isNum(list[0].portions)
+    ? `<circle class="${cls}" cx="${r1(xp(0))}%" cy="${r1(y(list[0].portions))}" r="5"/>` : '');
+  const dots = dot(prev, 'dotprev') + dot(mine, 'dot');
   const first = mine[0].date;
   const lastLabel = formatShort(addDays(first, n - 1));
   const axis = n > 1
@@ -113,7 +121,7 @@ export function chillChart(thisWinter, lastWinter, { labels = ['This winter', 'L
   const svg = `<svg class="plot" role="img" width="100%" height="${H}" font-size="${FONT}" overflow="hidden">`
     + '<title>Chill portions for each day of the winter</title>'
     + `<line class="axis" x1="0" x2="100%" y1="${BASE}" y2="${BASE}"/>`
-    + lines + topLabel + axis + '</svg>';
+    + lines + dots + topLabel + axis + '</svg>';
 
   const bits = [`Chill portions each day, ${formatShort(first)} to ${formatShort(mine[mine.length - 1].date)}.`];
   const pk = peakOf(mine);
@@ -137,19 +145,25 @@ const explain = '<p>Chill is the cold a tree needs over winter before it will bl
 
 function fillControl(settings) {
   const [m, d] = settings.chill.start.split('-').map(Number);
-  $('chMonth').innerHTML = MONTHS.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('');
-  $('chDay').innerHTML = Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+  $('chMonth').innerHTML = START_MONTHS.map((k) => `<option value="${k}">${MONTHS[k - 1]}</option>`).join('');
   $('chMonth').value = String(m);
-  $('chDay').value = String(d);
+  fillDays(m, d);
 }
 
-function onStartChange() {
+function fillDays(month, day) {
+  const n = startDays(month);
+  $('chDay').innerHTML = Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+  $('chDay').value = String(Math.min(day, n));
+}
+
+function onStartChange(e) {
   const ctx = current;
   const s = ctx.state.settings;
+  if (e.target.id === 'chMonth') fillDays($('chMonth').value, Number($('chDay').value)); // days follow the month
   const next = parseStart($('chMonth').value, $('chDay').value);
   if (!next) {
     fillControl(s);
-    $('chStartNote').textContent = `That date doesn't exist. The start stays ${formatShort(`2027-${s.chill.start}`)}.`;
+    $('chStartNote').textContent = `That isn't a date a chill winter can start on. The start stays ${formatShort(`2027-${s.chill.start}`)}.`;
     return;
   }
   $('chStartNote').textContent = '';
@@ -206,11 +220,11 @@ export async function showChill(ctx) {
   const draw = (result, stn, progress) => {
     const sum = chillSummary(result, season, { last: lastRes, station: hasStation });
     const labels = season.finished ? ['That winter', 'The winter before'] : ['This winter', 'Last winter'];
-    out.innerHTML = `<p class="big" role="status">${esc(sum.headline)}</p>`
+    out.innerHTML = `<p class="big">${esc(sum.headline)}</p>`
       + `<p>${esc(sum.units)}</p>`
       + (cur.w.stale ? '<p class="note">These are saved numbers; the weather service could not be reached just now.</p>' : '')
       + `<p class="note">${esc(sum.source)}</p>`
-      + `<p class="note" id="chProgress" role="status">${esc(progress || '')}</p>`
+      + `<p class="note" id="chProgress">${esc(progress || '')}</p>`
       + (stn ? stationNote(stn.note) : '')
       + chillChart(result.daily, lastRes?.daily, { labels })
       + (sum.compare ? `<p>${esc(sum.compare)}</p>` : '')
@@ -221,15 +235,16 @@ export async function showChill(ctx) {
   draw(fromService, null, hasStation ? 'Reading your station…' : '');
   if (!hasStation) return;
 
-  ctx.state.onStationProgress = (done, total) => {
+  const cb = (done, total) => {
     const el = $('chProgress');
     if (my === run && el) el.textContent = `Reading your station… ${done} of ${total}`;
   };
+  ctx.state.onStationProgress = cb;
   let stn;
   try {
     stn = await ctx.getStation({ start: season.start, end: season.end }, today);
   } finally {
-    if (my === run) ctx.state.onStationProgress = null;
+    if (ctx.state.onStationProgress === cb) ctx.state.onStationProgress = null; // never clear another view's callback
   }
   if (my !== run) return;
   let result = fromService;
@@ -238,4 +253,9 @@ export async function showChill(ctx) {
     if (st) result = cur.build(st);
   } catch { /* keep the weather-service numbers */ }
   draw(result, stn, '');
+}
+
+// Called when the route leaves Chill: a run still loading must not draw or touch shared state.
+export function leaveChill() {
+  run++;
 }

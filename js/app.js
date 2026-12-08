@@ -9,7 +9,7 @@ import { loadStationDays, withTimeout, sameStation } from './stations/load.js';
 import { usableStation } from './stations/days.js';
 import { showSetup } from './ui/setup.js';
 import { showSeason } from './ui/season-view.js';
-import { showChill } from './ui/chill-view.js';
+import { showChill, leaveChill } from './ui/chill-view.js';
 
 const DEFAULT_TZ = 'America/Los_Angeles';
 const MEMO_MS = 30 * 60 * 1000;
@@ -433,6 +433,7 @@ async function render() {
   const r = route();
   showView(r.view);
   drawHeader();
+  if (r.view !== 'chill') leaveChill();
   const key = r.view === 'day' ? `day/${r.date}` : r.view;
   if (key !== lastShown) { window.scrollTo(0, 0); lastShown = key; }
   if (r.view === 'today') await renderToday(my);
