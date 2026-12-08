@@ -179,6 +179,14 @@ h3{font-size:18px;margin:18px 0 6px}
 .chstart{margin-top:8px}
 .chstart .fields{display:flex;flex-wrap:wrap;gap:0 16px}
 .chstart .fields > div{flex:1 1 8em}
-@media(max-width:340px){.tools{padding-left:10px;padding-right:10px}.tools a{font-size:15px}}
+/* Codling moth view */
+.tools a{font-size:16px;padding:6px 6px}
+.mtform .btns{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 14px}
+.gen{margin-top:16px;border-top:2px solid var(--ink)}
+.gen h3{margin:10px 0 4px}
+.gen p{margin:2px 0}
+.pts{list-style:none;margin:8px 0 0;padding:0}
+.pts li{padding:6px 0;border-top:1px solid var(--line)}
+@media(max-width:340px){.tools{padding-left:10px;padding-right:10px;flex-wrap:wrap}.tools a{font-size:15px;flex:1 1 40%}}
 .chart + p{margin-top:14px}
 .chart .dot{fill:var(--ink);stroke:var(--bg);stroke-width:1.5px}.chart .dotprev{fill:var(--soft);stroke:var(--bg);stroke-width:1.5px}

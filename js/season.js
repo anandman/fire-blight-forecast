@@ -60,7 +60,7 @@ export function earlierDays(days, today, firstBloom) {
 
 // The station day used for a date, or null: a past day with good coverage, or today with any readings.
 // Forecast days never use the station.
-function stationFor(station, date, today) {
+export function stationFor(station, date, today) {
   const s = station?.get(date);
   if (!s) return null;
   if (date < today) return s.coverage >= GOOD_COVERAGE ? s : null;

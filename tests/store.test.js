@@ -29,6 +29,7 @@ const DEFAULTS = {
   overrides: {},
   station: null,
   chill: { start: '11-01' },
+  moth: { biofix: [null, null, null] },
 };
 
 const form = (over = {}) => ({ max: '', min: '', rain: '', dew: false, ...over });
@@ -424,4 +425,15 @@ test('chill start: default 11-01, kept when a real month-day, else default; old 
     assert.deepEqual(loadSettings(stored({ ...DEFAULTS, chill: { start: bad } })).chill, { start: '11-01' }, String(bad));
   }
   assert.deepEqual(loadSettings(stored({ ...DEFAULTS, chill: 'x' })).chill, { start: '11-01' });
+});
+
+test('moth biofix: exactly three entries, real dates kept, anything else null; old settings load with three nulls', () => {
+  const { moth, ...old } = DEFAULTS;
+  assert.deepEqual(loadSettings(stored(old)).moth, { biofix: [null, null, null] });
+  assert.deepEqual(loadSettings(stored({ ...DEFAULTS, moth: { biofix: ['2027-04-03', null, '2027-08-01'] } })).moth.biofix, ['2027-04-03', null, '2027-08-01']);
+  assert.deepEqual(loadSettings(stored({ ...DEFAULTS, moth: { biofix: ['2027-04-03'] } })).moth.biofix, ['2027-04-03', null, null]);
+  assert.deepEqual(loadSettings(stored({ ...DEFAULTS, moth: { biofix: ['2027-04-03', '2027-02-30', 5, '2027-09-01'] } })).moth.biofix, ['2027-04-03', null, null]);
+  assert.deepEqual(loadSettings(stored({ ...DEFAULTS, moth: { biofix: 'x' } })).moth.biofix, [null, null, null]);
+  assert.deepEqual(loadSettings(stored({ ...DEFAULTS, moth: 3 })).moth.biofix, [null, null, null]);
+  assert.equal(loadSettings(stored(old)).version, 1);
 });

@@ -499,7 +499,7 @@ def main():
         page.goto(base)
         page.wait_for_selector("#todayGrid:not([hidden])")
         tools = page.locator("nav.tools[aria-label='Tools'] a")
-        check("14 tool switch on Today: Fire blight, Chill", tools.all_inner_texts() == ["Fire blight", "Chill"], tools.all_inner_texts())
+        check("14 tool switch on Today: Fire blight, Chill, Codling moth", tools.all_inner_texts() == ["Fire blight", "Chill", "Codling moth"], tools.all_inner_texts())
         check("14 Fire blight is current on Today", page.get_attribute("nav.tools a[href='#today']", "aria-current") == "page")
         check("14 Chill is not current on Today", page.get_attribute("nav.tools a[href='#chill']", "aria-current") is None)
         for h, name in (("#season", "Past years"), ("#setup", "Setup"), ("#about", "About")):
@@ -592,6 +592,96 @@ def main():
         page.evaluate("location.hash = 'today'")
         page.wait_for_function("document.querySelector('#v-today.on') && document.querySelector('#todayStatus').innerText.trim() !== ''")
         check("14c leaving Chill mid-load: Today loads, no errors", not errs and "Chill portions" not in page.inner_text("#v-today"), errs)
+        ctx.close()
+
+        # 15: the Codling moth view, from a first biofix three days before the frozen "today"; rough days from last year
+        def moth_seed(station=None, biofix=("2027-04-03", None, None)):
+            seed = json.loads(json.dumps(SEED))
+            seed["moth"] = {"biofix": list(biofix)}
+            if station:
+                seed["station"] = station
+            return seed
+        ctx = new_ctx(browser, viewport={"width": 360, "height": 800})
+        page = seeded(ctx, moth_seed())
+        errs = watch(page)
+        page.goto(base + "#today")
+        page.wait_for_selector("#todayGrid:not([hidden])")
+        page.click("nav.tools a[href='#moth']")
+        page.wait_for_selector("#mtOut .gen")
+        body = page.inner_text("#mtOut")
+        check("15 Codling moth: Eggs begin to hatch with a date", re.search(r"[A-Z][a-z]{2} \d{1,2}: Eggs begin to hatch \(160 degree-days\)\.", body), body)
+        check("15 Codling moth: first biofix and degree-days so far", "First biofix: Apr 3" in body and re.search(r"\d+ degree-days so far", body), body)
+        check("15 Codling moth: rough dates carry the last-year suffix", "(rough estimate from last year's weather)" in body, body)
+        check("15 Codling moth: UC footer and link", "This is not spray advice: follow UC IPM and the product label." in body
+              and page.locator("#mtOut a[href='https://ipm.ucanr.edu/agriculture/apple/codling-moth/']").count() == 1)
+        check("15 Codling moth is current on #moth only", page.get_attribute("nav.tools a[href='#moth']", "aria-current") == "page"
+              and page.get_attribute("nav.tools a[href='#today']", "aria-current") is None
+              and page.get_attribute("nav.tools a[href='#chill']", "aria-current") is None)
+        check("15 Codling moth: form shows the saved date", page.input_value("#mtB1") == "2027-04-03" and page.input_value("#mtB2") == "")
+        check("15 Codling moth: no nested live regions", page.locator("#mtOut [role=status], #mtOut [aria-live]").count() == 0)
+        check("15 Codling moth: no horizontal scroll at 360", width(page) <= 360, width(page))
+        check("15 Codling moth: nothing past the right edge", not page.evaluate(OVERFLOW), page.evaluate(OVERFLOW))
+        small = [(el.inner_text(), el.bounding_box()["height"]) for el in page.locator(".tools a, #mtForm input, #mtForm button").all()
+                 if el.bounding_box()["height"] < 44]
+        check("15 tool switch and moth form controls are at least 44 tall", not small, small)
+        tb = page.locator(".tools a").first.bounding_box()
+        check("15 tool switch of three stays on one row at 360", all(page.locator(".tools a").nth(i).bounding_box()["y"] == tb["y"] for i in (1, 2)))
+        with tempfile.TemporaryDirectory() as tmp:
+            page.screenshot(path=str(pathlib.Path(tmp) / "moth-360.png"), full_page=True)
+        page.fill("#mtB2", "2027-04-03")
+        page.click("#mtForm button[type=submit]")
+        page.wait_for_function("document.querySelector('#mtOut').innerText.includes('before the first biofix')")
+        saved = page.evaluate("JSON.parse(localStorage.getItem('fbf.settings')).moth.biofix")
+        check("15 Codling moth: a second date not later is refused with the message and still saved as typed",
+              "The second flight date is before the first biofix." in page.inner_text("#mtOut") and saved == ["2027-04-03", "2027-04-03", None], saved)
+        page.fill("#mtB2", "2028-01-05")
+        page.click("#mtForm button[type=submit]")
+        page.wait_for_function("document.querySelector('#mtOut').innerText.includes('same year')")
+        page.fill("#mtB1", "2027-04-20")
+        page.fill("#mtB2", "")
+        page.click("#mtForm button[type=submit]")
+        page.wait_for_function("document.querySelector('#mtOut').innerText.includes('still ahead')")
+        check("15 Codling moth: a first date after the forecast says still ahead", "That date is still ahead." in page.inner_text("#mtOut"))
+        page.click("#mtClear")
+        page.wait_for_function("document.querySelector('#mtOut').innerText.includes('hang traps in mid-March')")
+        check("15 Codling moth: Clear dates empties all three", page.evaluate("JSON.parse(localStorage.getItem('fbf.settings')).moth.biofix") == [None, None, None]
+              and page.input_value("#mtB1") == "")
+        page.click("nav.tools a[href='#today']")
+        page.wait_for_selector("#todayGrid:not([hidden])")
+        check("15 back on Today: Fire blight current, Codling moth not", page.get_attribute("nav.tools a[href='#today']", "aria-current") == "page"
+              and page.get_attribute("nav.tools a[href='#moth']", "aria-current") is None)
+        check("15 no console or page errors (codling moth)", not errs, errs)
+        ctx.close()
+
+        # 15b: with a station; a past year replays that summer; leaving mid-load is clean
+        ctx = new_ctx(browser)
+        page = seeded(ctx, moth_seed(STATION))
+        errs = watch(page)
+        page.goto(base + "#moth")
+        page.wait_for_function("document.querySelector('#mtOut').innerText.includes('Eggs begin to hatch') && document.querySelector('#mtProgress') && document.querySelector('#mtProgress').hidden")
+        check("15b Codling moth with a station: shows the timeline, no error note", "Couldn't reach your station" not in page.inner_text("#mtOut"))
+        check("15b no console or page errors (moth with station)", not errs, errs)
+        ctx.close()
+
+        ctx = new_ctx(browser)
+        page = seeded(ctx, moth_seed(biofix=("2026-04-10", "2026-06-25", None)))
+        errs = watch(page)
+        page.goto(base + "#moth")
+        page.wait_for_selector("#mtOut .gen")
+        body = page.inner_text("#mtOut")
+        check("15b a past year replays that summer: no forecast or rough labels, second flight began Jun 25",
+              "Second flight began: Jun 25" in body and "(forecast)" not in body and "rough estimate" not in body, body)
+        check("15b no console or page errors (moth past year)", not errs, errs)
+        ctx.close()
+
+        ctx = new_ctx(browser)
+        page = seeded(ctx, moth_seed(STATION))
+        errs = watch(page)
+        page.goto(base + "#moth")
+        page.wait_for_selector("#mtProgress")
+        page.evaluate("location.hash = 'today'")
+        page.wait_for_function("document.querySelector('#v-today.on') && document.querySelector('#todayStatus').innerText.trim() !== ''")
+        check("15c leaving Codling moth mid-load: Today loads, no errors", not errs and "degree-days" not in page.inner_text("#v-today"), errs)
         ctx.close()
         browser.close()
 

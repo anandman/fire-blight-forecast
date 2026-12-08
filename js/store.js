@@ -15,6 +15,7 @@ const defaults = () => ({
   overrides: {},
   station: null,
   chill: { start: '11-01' },
+  moth: { biofix: [null, null, null] },
 });
 
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -45,6 +46,12 @@ function sanitizeChill(c) {
   const s = isObject(c) ? c.start : null;
   const ok = typeof s === 'string' && /^\d{2}-\d{2}$/.test(s) && isIsoDate(`2025-${s}`) && Number(s.slice(0, 2)) >= 8;
   return { start: ok ? s : DEFAULT_CHILL_START };
+}
+
+// Exactly three biofix dates (first biofix, second flight, third flight); anything that is not a real date is null.
+function sanitizeMoth(m) {
+  const list = isObject(m) && Array.isArray(m.biofix) ? m.biofix : [];
+  return { biofix: [0, 1, 2].map((i) => (isIsoDate(list[i]) ? list[i] : null)) };
 }
 
 // Bad entries are dropped; a repeated date keeps the last one; the result is sorted by date.
@@ -106,6 +113,7 @@ function sanitize(parsed) {
     overrides: isObject(parsed.overrides) ? parsed.overrides : {},
     station: sanitizeStation(parsed.station),
     chill: sanitizeChill(parsed.chill),
+    moth: sanitizeMoth(parsed.moth),
   };
 }
 

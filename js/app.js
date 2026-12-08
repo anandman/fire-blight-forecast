@@ -10,6 +10,7 @@ import { usableStation } from './stations/days.js';
 import { showSetup } from './ui/setup.js';
 import { showSeason } from './ui/season-view.js';
 import { showChill, leaveChill } from './ui/chill-view.js';
+import { showMoth, leaveMoth } from './ui/moth-view.js';
 
 const DEFAULT_TZ = 'America/Los_Angeles';
 const MEMO_MS = 30 * 60 * 1000;
@@ -181,14 +182,14 @@ function route() {
   const h = location.hash.replace(/^#/, '');
   const m = /^day\/(\d{4}-\d{2}-\d{2})$/.exec(h);
   if (m) return { view: 'day', date: m[1] };
-  if (['today', 'season', 'setup', 'about', 'chill'].includes(h)) return { view: h };
+  if (['today', 'season', 'setup', 'about', 'chill', 'moth'].includes(h)) return { view: h };
   return { view: 'today' };
 }
 
 function showView(view) {
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('on', s.id === `v-${view}`));
   document.querySelectorAll('.tools a').forEach((a) => {
-    if (a.dataset.tool === (view === 'chill' ? 'chill' : 'fire')) a.setAttribute('aria-current', 'page');
+    if (a.dataset.tool === (view === 'chill' || view === 'moth' ? view : 'fire')) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
   const tab = view === 'day' ? 'today' : view;
@@ -434,12 +435,14 @@ async function render() {
   showView(r.view);
   drawHeader();
   if (r.view !== 'chill') leaveChill();
+  if (r.view !== 'moth') leaveMoth();
   const key = r.view === 'day' ? `day/${r.date}` : r.view;
   if (key !== lastShown) { window.scrollTo(0, 0); lastShown = key; }
   if (r.view === 'today') await renderToday(my);
   else if (r.view === 'day') await renderDay(my, r.date);
   else if (r.view === 'season') showSeason({ state, getToday, zone, getWeather, getStation });
   else if (r.view === 'chill') await showChill({ state, getToday, zone, getHourly, getStation, save });
+  else if (r.view === 'moth') await showMoth({ state, getToday, zone, getWeather, getStation, save });
   else if (r.view === 'setup') await showSetup(setupCtx);
 }
 
